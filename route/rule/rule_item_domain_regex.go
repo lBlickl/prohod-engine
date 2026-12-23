@@ -42,6 +42,14 @@ func (r *DomainRegexItem) Match(metadata *adapter.InboundContext) bool {
 	if domainHost == "" {
 		return false
 	}
+	if r.matchDomain(domainHost) {
+		return true
+	}
+	asked := askedDomain(metadata)
+	return asked != "" && r.matchDomain(asked)
+}
+
+func (r *DomainRegexItem) matchDomain(domainHost string) bool {
 	for _, matcher := range r.matchers {
 		if matcher.MatchString(domainHost) {
 			return true

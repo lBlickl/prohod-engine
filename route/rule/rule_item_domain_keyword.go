@@ -21,6 +21,14 @@ func (r *DomainKeywordItem) Match(metadata *adapter.InboundContext) bool {
 	if domainHost == "" {
 		return false
 	}
+	if r.matchDomain(domainHost) {
+		return true
+	}
+	asked := askedDomain(metadata)
+	return asked != "" && r.matchDomain(asked)
+}
+
+func (r *DomainKeywordItem) matchDomain(domainHost string) bool {
 	for _, keyword := range r.keywords {
 		if strings.Contains(domainHost, keyword) {
 			return true
