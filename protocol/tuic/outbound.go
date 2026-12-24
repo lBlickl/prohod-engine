@@ -195,5 +195,7 @@ func (h *Outbound) QUICStats() (adapter.QUICStats, bool) {
 		PeerPacketsMissing:  stats.PeerPacketsMissing,
 		SmoothedRTT:         stats.SmoothedRTT,
 		MinRTT:              stats.MinRTT,
+		PacketsDropped:      stats.PacketsDropped,
+		DatagramsDropped:    stats.DatagramsDropped,
 	}, true
 }

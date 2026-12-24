@@ -24,4 +24,10 @@ type QUICStats struct {
 	PeerPacketsMissing  uint64
 	SmoothedRTT         time.Duration
 	MinRTT              time.Duration
+	// PacketsDropped and DatagramsDropped are what came and was thrown away on this side,
+	// because the program was behind: packets that found the queue of the connection full
+	// (PeerPacketsMissing counts them as well), and datagrams, UDP of the clients, that
+	// found theirs full.
+	PacketsDropped   uint64
+	DatagramsDropped uint64
 }

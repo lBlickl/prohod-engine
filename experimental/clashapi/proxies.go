@@ -83,6 +83,9 @@ func proxyInfo(server *Server, detour adapter.Outbound) *badjson.JSONObject {
 	if loss := lossInfo(server.urlTestHistory, group.RealTag(detour, N.NetworkTCP)); loss != nil {
 		info.Put("loss", loss)
 	}
+	if quic := quicInfo(detour); quic != nil {
+		info.Put("quic", quic)
+	}
 	if urlTest, isURLTest := detour.(*urltestgroup.URLTest); isURLTest {
 		if mode := urlTest.Mode(); mode != "fastest" {
 			info.Put("mode", mode)
@@ -104,6 +107,28 @@ func proxyInfo(server *Server, detour adapter.Outbound) *badjson.JSONObject {
 		}
 	}
 	return &info
+}
+
+// quicInfo is what the current QUIC connection of an outbound counted (podkop-engine): the
+// server's packets that came and those that did not, and what came and was thrown away here
+// because the program was behind, packets and datagrams. nil when there is no connection.
+func quicInfo(detour adapter.Outbound) map[string]any {
+	outbound, isQUIC := detour.(adapter.QUICStatsOutbound)
+	if !isQUIC {
+		return nil
+	}
+	stats, active := outbound.QUICStats()
+	if !active {
+		return nil
+	}
+	return map[string]any{
+		"connection":       stats.Connection,
+		"received":         stats.PeerPacketsReceived,
+		"missing":          stats.PeerPacketsMissing,
+		"dropped":          stats.PacketsDropped,
+		"datagramsDropped": stats.DatagramsDropped,
+		"rtt":              stats.SmoothedRTT.Milliseconds(),
+	}
 }
 
 // lossInfo is what the loss probes of a tag counted (podkop-engine): the probes, segments
