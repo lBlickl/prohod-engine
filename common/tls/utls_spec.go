@@ -94,8 +94,7 @@ func newUClient(conn net.Conn, config *utls.Config, id utls.ClientHelloID, order
 // 162.0.1 sends the alert on a connection it gives up. The other hellos keep the alert as
 // well: how Safari ends a connection was not recorded, and randomized is no browser's.
 //
-// It is about Close. The half close of a TLS connection (CloseWrite) goes on sending the
-// alert, by which the server learns that the upload is over; no browser half closes one.
+// Close follows it in the library (CloseNotifyDisabled), the half close in utlsConnWrapper.
 func endsWithoutAlert(id utls.ClientHelloID) bool {
 	switch id.Client {
 	case utls.HelloChrome_Auto.Client, utls.HelloEdge_Auto.Client, utls.Hello360_Auto.Client, utls.HelloQQ_Auto.Client:

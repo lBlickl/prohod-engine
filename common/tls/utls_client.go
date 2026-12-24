@@ -21,6 +21,7 @@ import (
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
+	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/common/ntp"
 	"github.com/sagernet/sing/service/filemanager"
 
@@ -115,7 +116,7 @@ func (c *UTLSClientConfig) Client(conn net.Conn) (Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &utlsALPNWrapper{utlsConnWrapper{uConn}, c.config.NextProtos, c.noMLKEM}, nil
+	return &utlsALPNWrapper{utlsConnWrapper{uConn, endsWithoutAlert(c.id)}, c.config.NextProtos, c.noMLKEM}, nil
 }
 
 func (c *UTLSClientConfig) SetSessionIDGenerator(generator func(clientHello []byte, sessionID []byte) error) {
@@ -157,6 +158,16 @@ func (c *UTLSClientConfig) SetECHConfigList(EncryptedClientHelloConfigList []byt
 
 type utlsConnWrapper struct {
 	*utls.UConn
+	// the browser of the hello ends its connections without an alert (endsWithoutAlert), and
+	// the connection below is a socket to the server
+	withoutAlert bool
+}
+
+// setTunnelled: inside the connection of another outbound the half close is the alert. The FIN
+// would be that outbound's: over REALITY its half close is a Close, over WebSocket it cuts the
+// stream of frames, and either way the download ends with the upload.
+func (c *utlsConnWrapper) setTunnelled() {
+	c.withoutAlert = false
 }
 
 func (c *utlsConnWrapper) ConnectionState() tls.ConnectionState {
@@ -194,8 +205,25 @@ func (c *utlsConnWrapper) ReaderReplaceable() bool {
 	return true
 }
 
+// CloseWrite tells the server that the upload is over. TLS has an alert for it, and a browser
+// that never sends one would be seen to send it on every connection its client's side ended
+// first: the half close is all a proxy knows of the close of an application. For such a hello
+// the FIN of the connection below tells it, which is how that browser ends. A server of Go
+// (Xray, sing-box) takes a FIN between two records for the end as it does the alert; the
+// download goes on. Without a connection that can be half closed, and inside the connection of
+// another outbound (setTunnelled), the alert is sent.
+func (c *utlsConnWrapper) CloseWrite() error {
+	if c.withoutAlert && c.UConn.ConnectionState().HandshakeComplete {
+		if below, canHalfClose := common.Cast[N.WriteCloser](c.NetConn()); canHalfClose {
+			return below.CloseWrite()
+		}
+	}
+	return c.UConn.CloseWrite()
+}
+
+// WriterReplaceable: a CloseWrite of its own has to be found.
 func (c *utlsConnWrapper) WriterReplaceable() bool {
-	return true
+	return !c.withoutAlert
 }
 
 type utlsALPNWrapper struct {

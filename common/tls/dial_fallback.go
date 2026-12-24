@@ -32,6 +32,12 @@ import (
 // once more over a new connection, the same one. A cut ClientHello is cut at other places
 // each time, and a loss is seldom met twice in a row.
 
+// tunnelledConn is told that its connection was made inside that of another outbound: what it
+// may do to its own socket it must not do to that connection (utls_client.go).
+type tunnelledConn interface {
+	setTunnelled()
+}
+
 func (d *defaultDialer) dialFallback(ctx context.Context, destination M.Socksaddr, baseConfig Config) (Conn, error) {
 	// Inside the connection of another outbound the socket is not the server's: there is
 	// no ClientHello of this client to watch on it, and a forged one would be sent to the
@@ -97,6 +103,9 @@ func (d *defaultDialer) dialFallback(ctx context.Context, destination M.Socksadd
 				fallback.answered(tlsConn.ConnectionState().CipherSuite)
 			}
 			record(nil)
+			if tunnelled, isTunnelled := tlsConn.(tunnelledConn); tunnel && isTunnelled {
+				tunnelled.setTunnelled()
+			}
 			return withReadWait(tlsConn), nil
 		}
 		// after a failed REALITY verification the connection belongs to the request a browser
