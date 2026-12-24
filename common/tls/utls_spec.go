@@ -30,7 +30,14 @@ var (
 // and no X25519 key of the hybrid share are generated to be thrown away. A fingerprint
 // without a specification keeps them here: its callers drop them after the first build
 // (dropMLKEM), as before.
+//
+// The connection behind the hello is the browser's as well: full records from the first one,
+// where Go lets them grow by the size of a packet (1203, 2389, 3575 bytes and so on over the
+// first 128 KiB of an upload), and the end as the browser has it (endsWithoutAlert). config
+// is the caller's copy.
 func newUClient(conn net.Conn, config *utls.Config, id utls.ClientHelloID, order suiteOrder, noMLKEM bool) (*utls.UConn, error) {
+	config.DynamicRecordSizingDisabled = true
+	config.CloseNotifyDisabled = endsWithoutAlert(id)
 	var spec *utls.ClientHelloSpec
 	switch {
 	case id == helloChrome155, id == helloEdge159:
@@ -79,6 +86,22 @@ func newUClient(conn net.Conn, config *utls.Config, id utls.ClientHelloID, order
 		return nil, err
 	}
 	return uConn, nil
+}
+
+// endsWithoutAlert tells the hellos of the browsers that close a connection without a
+// close_notify alert: Chrome and those made from it. Recorded on 2026-12-24: Chrome 159 and
+// Edge 159 end every connection with FIN or RST alone, over HTTP/1.1 and HTTP/2; Firefox
+// 162.0.1 sends the alert on a connection it gives up. The other hellos keep the alert as
+// well: how Safari ends a connection was not recorded, and randomized is no browser's.
+//
+// It is about Close. The half close of a TLS connection (CloseWrite) goes on sending the
+// alert, by which the server learns that the upload is over; no browser half closes one.
+func endsWithoutAlert(id utls.ClientHelloID) bool {
+	switch id.Client {
+	case utls.HelloChrome_Auto.Client, utls.HelloEdge_Auto.Client, utls.Hello360_Auto.Client, utls.HelloQQ_Auto.Client:
+		return true
+	}
+	return false
 }
 
 // fillGREASEECHKey gives the GREASE ECH extension of a hello (the Chrome family, Firefox)
