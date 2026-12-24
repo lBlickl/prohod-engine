@@ -169,6 +169,13 @@ func LossProbeQUIC(ctx context.Context, link string, size int64, detour N.Dialer
 	if after.PeerPacketsMissing > before.PeerPacketsMissing {
 		lost = after.PeerPacketsMissing - before.PeerPacketsMissing
 	}
+	// a packet that came and found the queue of the connection full is missing as well, but the
+	// path brought it: a download beside the probe on a slow router drops some packets in a
+	// hundred there
+	if after.PacketsDropped > before.PacketsDropped {
+		dropped := min(after.PacketsDropped-before.PacketsDropped, lost)
+		came, lost = came+dropped, lost-dropped
+	}
 	// the connection carried more than the probe (the member in use): as many packets as the probe
 	// took, at the share the connection lost, or one busy probe would outweigh the rest of a window
 	// of hours (lossMinSegments of the group)

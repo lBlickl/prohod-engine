@@ -32,8 +32,10 @@ func (s *quicCounterStub) QUICStats() (adapter.QUICStats, bool) {
 	if s.none {
 		return adapter.QUICStats{}, false
 	}
-	return adapter.QUICStats{Connection: s.connection.Load(), PeerPacketsReceived: s.received.Load(),
-		PeerPacketsMissing: s.missing.Load(), MinRTT: 7 * time.Millisecond}, true
+	return adapter.QUICStats{
+		Connection: s.connection.Load(), PeerPacketsReceived: s.received.Load(),
+		PeerPacketsMissing: s.missing.Load(), MinRTT: 7 * time.Millisecond,
+	}, true
 }
 
 func plainDialer() DialerFunc {
@@ -84,6 +86,31 @@ func TestLossProbeQUICWindows(t *testing.T) {
 	require.Equal(t, 16*windows, sample.Segments)
 	require.Equal(t, windows, sample.Lost)
 	require.Equal(t, 7*time.Millisecond, sample.RTT)
+}
+
+// droppingCounter is a counter whose connection threw some of its missing packets away itself.
+type droppingCounter struct {
+	*quicCounterStub
+	of uint64 // every of-th
+}
+
+func (c *droppingCounter) QUICStats() (adapter.QUICStats, bool) {
+	stats, active := c.quicCounterStub.QUICStats()
+	stats.PacketsDropped = stats.PeerPacketsMissing / c.of
+	return stats, active
+}
+
+// What came and was dropped on this side is not the loss of the path: it counts as come.
+func TestLossProbeQUICDropped(t *testing.T) {
+	windows := (LossProbeSmall + probesock.Window - 1) / probesock.Window
+	for _, of := range []uint64{1, 2} {
+		counter := &droppingCounter{&quicCounterStub{}, of}
+		server, _ := rangeServer(t, LossProbeSmall, counter.quicCounterStub)
+		sample, err := LossProbeQUIC(context.Background(), server.URL, LossProbeSmall, plainDialer(), counter)
+		require.NoError(t, err)
+		require.Equal(t, 16*windows, sample.Segments)
+		require.Equal(t, windows-windows/int(of), sample.Lost)
+	}
 }
 
 // A body shorter than asked is counted as it is.
