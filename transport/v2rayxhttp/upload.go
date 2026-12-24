@@ -204,6 +204,17 @@ func (u *uploader) run() {
 				return
 			}
 		}
+		if !u.hasPending() {
+			if closing {
+				return
+			}
+			continue
+		}
+		// The pause since the last request comes before what is pending is taken,
+		// so that a request carries all that was written until it leaves.
+		if !u.waitInterval(lastPost) {
+			return
+		}
 		u.access.Lock()
 		// The backlog never exceeds the request size, so all of it fits in one
 		// request and is handed over without a copy.
@@ -217,27 +228,9 @@ func (u *uploader) run() {
 		}
 		u.access.Unlock()
 		if len(data) == 0 {
-			if closing {
-				return
-			}
-			continue
+			continue // interrupted during the pause
 		}
 		notify(u.writable)
-		// As with Xray, a range that starts at zero means no waiting at all.
-		if interval := u.client.up.minPostsIntervalMs.rand(); interval > 0 && u.client.up.minPostsIntervalMs.from > 0 {
-			wait := time.Duration(interval)*time.Millisecond - time.Since(lastPost)
-			if wait > 0 {
-				timer := time.NewTimer(wait)
-				select {
-				case <-timer.C:
-				case <-u.done:
-					timer.Stop()
-					u.inFlight.Add(-1)
-					u.inFlightSize.Add(-int64(len(data)))
-					return
-				}
-			}
-		}
 		lastPost = time.Now()
 		client, err := u.nextClient()
 		if err != nil {
@@ -256,6 +249,36 @@ func (u *uploader) run() {
 		case <-u.done:
 			return
 		}
+	}
+}
+
+func (u *uploader) hasPending() bool {
+	u.access.Lock()
+	defer u.access.Unlock()
+	return len(u.pending) > 0
+}
+
+// waitInterval waits out what is left of the pause after the last request and
+// tells whether the uploader goes on. The writes of the session go on meanwhile:
+// Xray takes what is pending first and pauses then, so that a third small write
+// waits for a pause of its own.
+func (u *uploader) waitInterval(lastPost time.Time) bool {
+	interval := &u.client.up.minPostsIntervalMs
+	// As with Xray, a range that starts at zero means no waiting at all.
+	if interval.from <= 0 {
+		return true
+	}
+	wait := time.Duration(interval.rand())*time.Millisecond - time.Since(lastPost)
+	if wait <= 0 {
+		return true
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-u.done:
+		return false
 	}
 }
 

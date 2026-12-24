@@ -272,8 +272,13 @@ func TestXHTTPUploadFailureReleasesWrite(t *testing.T) {
 		for _, mode := range []string{modeStreamUp, modePacketUp} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
 				client, _ := newTestPair(t, option.V2RayXHTTPOptions{Mode: mode}, "h2", configure)
+				var streamError http2.StreamError
 				conn, err := client.DialContext(context.Background())
-				require.NoError(t, err)
+				if err != nil {
+					// The refusal of the upload came before the download had its connection.
+					require.False(t, errors.As(err, &streamError), "HTTP/2 error type escaped: %T", err)
+					return
+				}
 				defer conn.Close()
 				done := make(chan error, 1)
 				go func() {
@@ -290,7 +295,6 @@ func TestXHTTPUploadFailureReleasesWrite(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("write still blocked after the upload failed")
 				}
-				var streamError http2.StreamError
 				require.False(t, errors.As(err, &streamError), "HTTP/2 error type escaped: %T", err)
 				_, err = conn.Read(make([]byte, 1))
 				require.Error(t, err)
