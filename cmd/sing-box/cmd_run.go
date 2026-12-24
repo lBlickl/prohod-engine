@@ -151,19 +151,26 @@ func create(ctx context.Context, options option.Options) (*box.Box, context.Canc
 
 	osSignals := make(chan os.Signal, 1)
 	signal.Notify(osSignals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer func() {
-		signal.Stop(osSignals)
-		close(osSignals)
-	}()
 	startCtx, finishStart := context.WithCancel(context.Background())
+	watched := make(chan struct{})
 	go func() {
+		defer close(watched)
 		_, loaded := <-osSignals
 		if loaded {
 			cancel()
-			closeMonitor(startCtx)
+			go closeMonitor(startCtx)
 		}
 	}()
 	err = instance.Start()
+	signal.Stop(osSignals)
+	close(osSignals)
+	<-watched
+	if err == nil && ctx.Err() != nil {
+		// a signal came too late for the start to see it: an instance whose context is
+		// cancelled would listen and fail every connection
+		instance.Close()
+		err = ctx.Err()
+	}
 	finishStart()
 	if err != nil {
 		cancel()
@@ -186,18 +193,60 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	osSignals := make(chan os.Signal, 1)
-	signal.Notify(osSignals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(osSignals)
+	// apart from each other, so that a stop is not lost behind a reload that waits
+	stopSignals, reloadSignals := make(chan os.Signal, 1), make(chan os.Signal, 1)
+	signal.Notify(stopSignals, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(reloadSignals, syscall.SIGHUP)
+	defer signal.Stop(stopSignals)
+	defer signal.Stop(reloadSignals)
+	// running is the configuration of the instance a reload has closed: what check does not
+	// see (a rule that names a rule set that does not exist, a port in use) is found by the
+	// start of the new one, and then the old one is started again instead of ending the
+	// program. Empty before the first start. goingBack: the start that comes is that of the
+	// old one, there is no other way back.
+	var (
+		running   json.RawMessage
+		goingBack bool
+	)
 	for {
+		content := options.RawMessage
 		instance, cancel, createErr := create(ctx, options)
 		if createErr != nil {
-			return createErr
+			switch {
+			case pending(stopSignals):
+				return createErr
+			case pending(reloadSignals):
+				// create gives a start up for any signal: this one asks for the configuration
+				// of now, and the one that was being started does when that cannot be read. The
+				// old one stays the way back, given up on its own start too.
+				goingBack = false
+				ctx = deprecated.ContextWithCollector(service.ExtendContext(globalCtx))
+				options, err = readConfigAndMerge(ctx)
+				if err != nil {
+					log.Error(E.Cause(err, "reload service"))
+					options, err = decodeOptions(ctx, content)
+				}
+			case len(running) == 0 || goingBack:
+				return createErr
+			default:
+				log.Error(E.Cause(createErr, "reload service: the new configuration does not start, going back to the old one"))
+				ctx = deprecated.ContextWithCollector(service.ExtendContext(globalCtx))
+				options, err = decodeOptions(ctx, running)
+				goingBack = true
+			}
+			if err != nil {
+				return E.Errors(createErr, err)
+			}
+			continue
 		}
+		running, goingBack = content, false
 		runtimeDebug.FreeOSMemory()
 		for {
-			osSignal := <-osSignals
-			if osSignal == syscall.SIGHUP {
+			var stop bool
+			select {
+			case <-stopSignals:
+				stop = true
+			case <-reloadSignals:
 				err = check()
 				if err != nil {
 					log.Error(E.Cause(err, "reload service"))
@@ -209,7 +258,7 @@ func run() error {
 			go closeMonitor(closeCtx)
 			err = instance.Close()
 			closed()
-			if osSignal != syscall.SIGHUP {
+			if stop {
 				if err != nil {
 					log.Error(E.Cause(err, "sing-box did not closed properly"))
 				}
@@ -220,8 +269,34 @@ func run() error {
 		ctx = deprecated.ContextWithCollector(service.ExtendContext(globalCtx))
 		options, err = readConfigAndMerge(ctx)
 		if err != nil {
-			return err
+			// changed since the check
+			log.Error(E.Cause(err, "reload service: going back to the old configuration"))
+			options, err = decodeOptions(ctx, running)
+			if err != nil {
+				return err
+			}
+			goingBack = true
 		}
+	}
+}
+
+// decodeOptions reads a configuration that was read before: a start may have changed the
+// options made of it.
+func decodeOptions(ctx context.Context, content json.RawMessage) (option.Options, error) {
+	options, err := json.UnmarshalExtendedContext[option.Options](ctx, content)
+	if err != nil {
+		return option.Options{}, E.Cause(err, "decode the configuration again")
+	}
+	return options, nil
+}
+
+// pending takes a signal that came meanwhile and tells whether there was one.
+func pending(signals <-chan os.Signal) bool {
+	select {
+	case <-signals:
+		return true
+	default:
+		return false
 	}
 }
 
