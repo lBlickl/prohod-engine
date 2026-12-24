@@ -215,9 +215,12 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 		dialer.Control = control.Append(dialer.Control, control.DisableUDPFragment())
 		listener.Control = control.Append(listener.Control, control.DisableUDPFragment())
 	}
+	udpDialer := dialer
+	udpDialer.Control = control.Append(udpDialer.Control, controlUDPReceiveBuffer)
+	listener.Control = control.Append(listener.Control, controlUDPReceiveBuffer)
 	var (
 		dialer4    = dialer
-		udpDialer4 = dialer
+		udpDialer4 = udpDialer
 		udpAddr4   string
 	)
 	if options.Inet4BindAddress != nil {
@@ -231,7 +234,7 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 	}
 	var (
 		dialer6    = dialer
-		udpDialer6 = dialer
+		udpDialer6 = udpDialer
 		udpAddr6   string
 	)
 	if options.Inet6BindAddress != nil {
