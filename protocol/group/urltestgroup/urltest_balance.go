@@ -254,7 +254,10 @@ func balanceKey(ctx context.Context) string {
 	return ""
 }
 
-// rendezvous is the member of the members the key falls on.
+// rendezvous is the member of the members the key falls on: the one whose tag has the highest
+// score with the key. It depends on nothing but the key and the tags, so a device has its member again
+// after a restart, and a member that comes or goes moves only its own devices. Another score moves
+// devices in every house, once: it is changed for a reason only.
 func rendezvous(key string, members []adapter.Outbound) adapter.Outbound {
 	var (
 		best      adapter.Outbound
@@ -265,11 +268,22 @@ func rendezvous(key string, members []adapter.Outbound) adapter.Outbound {
 		hash.Write([]byte(key))
 		hash.Write([]byte{0})
 		hash.Write([]byte(member.Tag()))
-		if score := hash.Sum64(); best == nil || score > bestScore {
+		if score := mixed(hash.Sum64()); best == nil || score > bestScore {
 			best, bestScore = member, score
 		}
 	}
 	return best
+}
+
+// mixed lets every bit of a sum change every bit of the score: it is the finalizer of SplitMix64.
+// FNV-1a multiplies once after the last byte, by 2^40 + 435, so tags that differ in their last
+// character only, as the servers of a source mostly do, have sums that differ by a small multiple of
+// that. The scores of a device then went together, and the devices were not spread evenly: of the 253
+// addresses of a home network NL-1, NL-2 and NL-3 got 126, 64 and 63, and of DE-01 to DE-16 some got none.
+func mixed(sum uint64) uint64 {
+	sum = (sum ^ sum>>30) * 0xbf58476d1ce4e5b9
+	sum = (sum ^ sum>>27) * 0x94d049bb133111eb
+	return sum ^ sum>>31
 }
 
 // balanced chooses the member a connection of the network goes by, and returns what to
