@@ -163,8 +163,26 @@ func NewRawConn(rawTLSConn tls.Conn) (*RawConn, error) {
 	return conn, nil
 }
 
+// SetReadAhead asks for a large raw input for the next reads of the socket, where the library
+// gives it back when the connection waits.
+func (c *RawConn) SetReadAhead(enabled bool) {
+	if c.methods.setReadAhead != nil {
+		c.methods.setReadAhead(c.pointer, enabled)
+	}
+}
+
 func (c *RawConn) ReadRecord() error {
 	return c.methods.readRecord(c.pointer)
+}
+
+// ReadBufferedRecord handles the next record if all of it is in the raw input. It never reads the
+// socket, also not behind a record that brings nothing. handled is false when the record is not
+// whole, and always when the library has no such call.
+func (c *RawConn) ReadBufferedRecord() (handled bool, err error) {
+	if c.methods.readBufferedRecord == nil {
+		return false, nil
+	}
+	return c.methods.readBufferedRecord(c.pointer)
 }
 
 func (c *RawConn) HandlePostHandshakeMessage() error {

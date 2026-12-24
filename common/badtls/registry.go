@@ -23,6 +23,14 @@ type Methods struct {
 	decrypt          func(hc unsafe.Pointer, record []byte) ([]byte, uint8, error)
 	setTrafficSecret func(hc unsafe.Pointer, suite unsafe.Pointer, level int, secret []byte)
 	explicitNonceLen func(hc unsafe.Pointer) int
+
+	// setReadAhead is nil when the library cannot give a large raw input back: crypto/tls keeps
+	// it for the life of the connection.
+	setReadAhead func(c unsafe.Pointer, enabled bool)
+
+	// readBufferedRecord is nil when readRecord is all the library has: crypto/tls goes on to
+	// the socket behind a record that it skips.
+	readBufferedRecord func(c unsafe.Pointer) (handled bool, err error)
 }
 
 var methodRegistry []func(conn net.Conn) (unsafe.Pointer, *Methods, bool)

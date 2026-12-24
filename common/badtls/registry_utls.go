@@ -21,7 +21,7 @@ func init() {
 		} else {
 			return nil, nil, false
 		}
-		return pointer, &Methods{
+		methods := &Methods{
 			readRecord:                 utlsReadRecord,
 			handlePostHandshakeMessage: utlsHandlePostHandshakeMessage,
 			writeRecordLocked:          utlsWriteRecordLocked,
@@ -30,8 +30,24 @@ func init() {
 			decrypt:          utlsDecrypt,
 			setTrafficSecret: utlsSetTrafficSecret,
 			explicitNonceLen: utlsExplicitNonceLen,
-		}, true
+		}
+		if _, loaded := any((*tls.Conn)(nil)).(bufferedReadConn); loaded {
+			methods.setReadAhead = func(c unsafe.Pointer, enabled bool) {
+				any((*tls.Conn)(c)).(bufferedReadConn).SetReadAhead(enabled)
+			}
+			methods.readBufferedRecord = func(c unsafe.Pointer) (handled bool, err error) {
+				return any((*tls.Conn)(c)).(bufferedReadConn).ReadBufferedRecord()
+			}
+		}
+		return pointer, methods, true
 	})
+}
+
+// bufferedReadConn is what our copy of uTLS adds: its raw input is taken from a pool for the
+// moment of a read, in two sizes, and a record that is in it can be read without the socket.
+type bufferedReadConn interface {
+	SetReadAhead(enabled bool)
+	ReadBufferedRecord() (handled bool, err error)
 }
 
 //go:linkname utlsReadRecord github.com/metacubex/utls.(*Conn).readRecord
