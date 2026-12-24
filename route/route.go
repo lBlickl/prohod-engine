@@ -151,7 +151,7 @@ func (r *Router) routeConnection(ctx context.Context, conn net.Conn, metadata ad
 		selectedOutbound = r.outbound.Default()
 	}
 	// podkop-engine: the outbound of this connection, chosen once (choice.go)
-	ctx, chain, err := resolveConnection(ctx, selectedOutbound, N.NetworkTCP)
+	ctx, chain, err := resolveConnection(adapter.WithContext(ctx, &metadata), selectedOutbound, N.NetworkTCP)
 	if err != nil {
 		buf.ReleaseMulti(buffers)
 		return err
@@ -330,7 +330,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
 		selectedOutbound = r.outbound.Default()
 	}
 	// podkop-engine: the outbound of this connection, chosen once (choice.go)
-	ctx, chain, err := resolveConnection(ctx, selectedOutbound, N.NetworkUDP)
+	ctx, chain, err := resolveConnection(adapter.WithContext(ctx, &metadata), selectedOutbound, N.NetworkUDP)
 	if err != nil {
 		N.ReleaseMultiPacketBuffer(packetBuffers)
 		return err

@@ -14,7 +14,8 @@ import (
 // asked for the outbound of this one, where resolveOutbound takes what the group shows as
 // selected: the chain, which the records of the connection are made of, then names the
 // outbound the connection is dialed through. The context returned carries the choice to the
-// dial through the group.
+// dial through the group. ctx holds the metadata of the connection (adapter.WithContext): a group
+// that balances chooses by its source address. The inbounds hand the router a context without it.
 func resolveConnection(ctx context.Context, outbound adapter.Outbound, network string) (context.Context, []adapter.Outbound, error) {
 	chain := []adapter.Outbound{outbound}
 	for {
