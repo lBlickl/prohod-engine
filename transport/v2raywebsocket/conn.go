@@ -29,6 +29,9 @@ type WebsocketConn struct {
 	reader         *wsutil.Reader
 	controlHandler wsutil.FrameHandlerFunc
 	remoteAddr     net.Addr
+	// inFrame tells that the next read is payload. It is false when a header comes next.
+	inFrame         bool
+	readWaitOptions N.ReadWaitOptions
 }
 
 func NewConn(conn net.Conn, remoteAddr net.Addr, state ws.State) *WebsocketConn {
@@ -68,9 +71,11 @@ func (c *WebsocketConn) Close() error {
 }
 
 func (c *WebsocketConn) Read(b []byte) (n int, err error) {
-	var header ws.Header
 	for {
 		n, err = c.reader.Read(b)
+		if err == io.EOF || err == wsutil.ErrNoFrameAdvance {
+			c.inFrame = false
+		}
 		if n > 0 {
 			err = nil
 			return
@@ -79,25 +84,65 @@ func (c *WebsocketConn) Read(b []byte) (n int, err error) {
 			err = wrapWsError(err)
 			return
 		}
-		header, err = wrapWsError0(c.reader.NextFrame())
+		err = c.nextData()
 		if err != nil {
 			return
+		}
+	}
+}
+
+// nextData reads up to the payload of the next frame with data.
+func (c *WebsocketConn) nextData() error {
+	for {
+		header, err := wrapWsError0(c.reader.NextFrame())
+		if err != nil {
+			return err
 		}
 		if header.OpCode.IsControl() {
 			err = wrapWsError(c.controlHandler(header, c.reader))
 			if err != nil {
-				return
+				return err
 			}
 			continue
 		}
 		if header.OpCode&ws.OpBinary == 0 {
 			err = wrapWsError(c.reader.Discard())
 			if err != nil {
-				return
+				return err
 			}
 			continue
 		}
+		c.inFrame = true
+		return nil
 	}
+}
+
+func (c *WebsocketConn) InitializeReadWaiter(options N.ReadWaitOptions) (needCopy bool) {
+	c.readWaitOptions = options
+	return false
+}
+
+// WaitReadBuffer waits for the header of a frame without a buffer: a quiet connection would hold
+// the 64 KiB of the copy loop.
+func (c *WebsocketConn) WaitReadBuffer() (buffer *buf.Buffer, err error) {
+	if !c.inFrame {
+		err = c.nextData()
+		if err != nil {
+			return
+		}
+	}
+	buffer = c.readWaitOptions.NewBuffer()
+	for buffer.IsEmpty() {
+		var n int
+		n, err = c.Read(buffer.FreeBytes())
+		if err != nil {
+			buffer.Release()
+			return nil, err
+		}
+		buffer.Truncate(n)
+	}
+	c.readWaitOptions.PostReturn(buffer)
+	return
 }
 
 func (c *WebsocketConn) Write(p []byte) (n int, err error) {
@@ -138,18 +183,43 @@ type EarlyWebsocketConn struct {
 	access  sync.Mutex
 	create  chan struct{}
 	err     error
+
+	readWaitOptions N.ReadWaitOptions
 }
 
 func (c *EarlyWebsocketConn) Read(b []byte) (n int, err error) {
+	conn, err := c.waitConn()
+	if err != nil {
+		return
+	}
+	return wrapWsError0(conn.Read(b))
+}
+
+func (c *EarlyWebsocketConn) InitializeReadWaiter(options N.ReadWaitOptions) (needCopy bool) {
+	c.readWaitOptions = options
+	return false
+}
+
+func (c *EarlyWebsocketConn) WaitReadBuffer() (buffer *buf.Buffer, err error) {
+	conn, err := c.waitConn()
+	if err != nil {
+		return
+	}
+	conn.InitializeReadWaiter(c.readWaitOptions)
+	return wrapWsError0(conn.WaitReadBuffer())
+}
+
+// waitConn waits for the upgrade, which the first write makes.
+func (c *EarlyWebsocketConn) waitConn() (*WebsocketConn, error) {
 	conn := c.conn.Load()
 	if conn == nil {
 		<-c.create
 		if c.err != nil {
-			return 0, c.err
+			return nil, c.err
 		}
 		conn = c.conn.Load()
 	}
-	return wrapWsError0(conn.Read(b))
+	return conn, nil
 }
 
 func (c *EarlyWebsocketConn) writeRequest(content []byte) error {
@@ -314,7 +384,9 @@ func wrapWsError0[T any](value T, err error) (T, error) {
 var (
 	_ N.ExtendedWriter = (*WebsocketConn)(nil)
 	_ N.FrontHeadroom  = (*WebsocketConn)(nil)
+	_ N.ReadWaiter     = (*WebsocketConn)(nil)
 	_ N.ExtendedWriter = (*EarlyWebsocketConn)(nil)
 	_ N.FrontHeadroom  = (*EarlyWebsocketConn)(nil)
 	_ N.RearHeadroom   = (*EarlyWebsocketConn)(nil)
+	_ N.ReadWaiter     = (*EarlyWebsocketConn)(nil)
 )
