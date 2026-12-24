@@ -5,9 +5,13 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/urltest"
 	C "github.com/sagernet/sing-box/constant"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 
 	"github.com/stretchr/testify/require"
 )
@@ -81,5 +85,53 @@ func TestRendezvousStays(t *testing.T) {
 	} {
 		require.Equal(t, member, rendezvous(source, members).Tag(), source)
 		require.Equal(t, member, rendezvous(source, []adapter.Outbound{members[2], members[0], members[1]}).Tag(), source)
+	}
+}
+
+// A device keeps its member while it is busy, and its UDP goes by another while that of its member
+// does not get through. Before, the member was kept for UDP too: the devices on a server that passes
+// TCP only had no UDP for as long as they were in use.
+func TestBalanceUDPOfAMemberThatIsDown(t *testing.T) {
+	_, group := newModeGroup(t, modeBalance, taggedMembers("a", "b", "c"), map[string]uint16{"a": 100, "b": 110, "c": 120}, func(group *URLTestGroup) {
+		group.udpServers = []M.Socksaddr{M.ParseSocksaddr("192.0.2.53:53")}
+	})
+	group.loss.balanceIdle = time.Hour
+	goes := func(network string, source string) string {
+		member, _, _ := group.balanceChoose(sourceContext(source), network)
+		require.NotNil(t, member)
+		return member.Tag()
+	}
+	own := make(map[string]string)
+	for i := range 30 {
+		source := fmt.Sprint("10.2.0.", i+1)
+		own[source] = goes(N.NetworkTCP, source)
+	}
+	verdict := func(passed bool, tags ...string) {
+		for _, tag := range tags {
+			group.history.StoreUDPResult(tag, urltest.UDPResult{At: time.Now(), Passed: passed})
+		}
+		settle(t, group)
+	}
+	verdict(false, "c")
+	for source, member := range own {
+		require.Equal(t, member, goes(N.NetworkTCP, source), "TCP of %s", source)
+		udp := goes(N.NetworkUDP, source)
+		if member == "c" {
+			require.NotEqual(t, "c", udp, "UDP of %s", source)
+			require.Equal(t, udp, goes(N.NetworkUDP, source), "the next UDP of %s", source)
+		} else {
+			require.Equal(t, member, udp, "UDP of %s", source)
+		}
+		require.Equal(t, member, goes(N.NetworkTCP, source), "TCP of %s after its UDP", source)
+	}
+	// the UDP of none gets through: it goes with TCP, as in a group that does not balance
+	verdict(false, "a", "b")
+	for source, member := range own {
+		require.Equal(t, member, goes(N.NetworkUDP, source), "UDP of %s with no member left", source)
+	}
+	// it is back: so is the UDP of the devices
+	verdict(true, "a", "b", "c")
+	for source, member := range own {
+		require.Equal(t, member, goes(N.NetworkUDP, source), "UDP of %s when it is back", source)
 	}
 }

@@ -352,9 +352,10 @@ func (g *URLTestGroup) balanceChoose(ctx context.Context, network string) (adapt
 		(device.active > 0 || now.Sub(device.last) < g.loss.balanceIdle)
 	member := device.member
 	switch {
-	case keep && slices.Contains(member.Network(), network):
+	case keep && slices.Contains(member.Network(), network) && !(network == N.NetworkUDP && g.udpPassedOver(member, members)):
 	case keep:
-		// its member carries no UDP: this connection goes by another, the device keeps its own
+		// its member carries no UDP, or none gets through it: this connection goes by another, the
+		// device keeps its own
 		member = rendezvous(key, members)
 	default:
 		member = rendezvous(key, members)
@@ -362,6 +363,13 @@ func (g *URLTestGroup) balanceChoose(ctx context.Context, network string) (adapt
 	}
 	device.last = now
 	return member, b, device
+}
+
+// udpPassedOver tells whether the member a device keeps carries no UDP of it now: its UDP does not
+// get through (urltest_udp.go), and members, those of the balance for UDP, are without it, as they
+// are while the UDP of another gets through.
+func (g *URLTestGroup) udpPassedOver(member adapter.Outbound, members []adapter.Outbound) bool {
+	return len(g.udpServers) > 0 && !slices.Contains(members, member) && g.udpDown(group.RealTag(member, N.NetworkUDP))
 }
 
 // hold counts a connection of the device, and returns what to call when it is closed.
