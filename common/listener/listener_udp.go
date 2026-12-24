@@ -200,11 +200,48 @@ func (l *Listener) loopUDPIn() {
 	}
 }
 
-func (l *Listener) loopUDPInBatch(handler adapter.PacketBatchHandler, readWaiter N.PacketBatchReadWaiter) {
-	readWaitOptions := N.ReadWaitOptions{
-		BatchSize: sBufio.DefaultPacketReadBatchSize,
+// udpInputBatch is for how many packets the next read of a batched listener has room. The
+// reader holds a buffer of 16 KiB for each of them while it waits, so a listener that is
+// always ready for sBufio.DefaultPacketReadBatchSize packets keeps 1 MiB for nothing: the
+// DNS listener of a router mostly gets one packet at a time. The room starts small, doubles
+// when a read fills it and is halved after so many reads in a row that would have fitted a
+// quarter of it. What does not fit waits in the socket for the next read, nothing is lost.
+type udpInputBatch struct {
+	size   int
+	sparse int
+}
+
+const (
+	udpInputBatchMin    = 4
+	udpInputBatchSparse = 64
+)
+
+// next takes how many packets a read returned and tells whether the size has changed.
+func (b *udpInputBatch) next(read int) bool {
+	if read >= b.size {
+		b.sparse = 0
+		if b.size >= sBufio.DefaultPacketReadBatchSize {
+			return false
+		}
+		b.size = min(b.size*2, sBufio.DefaultPacketReadBatchSize)
+		return true
 	}
-	readWaiter.InitializeReadWaiter(readWaitOptions)
+	if b.size <= udpInputBatchMin || read > b.size/4 {
+		b.sparse = 0
+		return false
+	}
+	b.sparse++
+	if b.sparse < udpInputBatchSparse {
+		return false
+	}
+	b.sparse = 0
+	b.size = max(b.size/2, udpInputBatchMin)
+	return true
+}
+
+func (l *Listener) loopUDPInBatch(handler adapter.PacketBatchHandler, readWaiter N.PacketBatchReadWaiter) {
+	batch := udpInputBatch{size: udpInputBatchMin}
+	readWaiter.InitializeReadWaiter(N.ReadWaitOptions{BatchSize: batch.size})
 	for {
 		buffers, sources, err := readWaiter.WaitReadPackets()
 		if err != nil {
@@ -216,7 +253,12 @@ func (l *Listener) loopUDPInBatch(handler adapter.PacketBatchHandler, readWaiter
 			l.logger.Error("udp listener closed: ", err)
 			return
 		}
-		fullBatch := len(buffers) == readWaitOptions.BatchSize
+		fullBatch := len(buffers) == sBufio.DefaultPacketReadBatchSize
+		if batch.next(len(buffers)) {
+			// the buffers of the packets read are out of the reader's hands, those
+			// it filled in vain are left to the garbage collector
+			readWaiter.InitializeReadWaiter(N.ReadWaitOptions{BatchSize: batch.size})
+		}
 		handler.NewPacketBatch(buffers, sources)
 		if fullBatch {
 			runtime.Gosched()
