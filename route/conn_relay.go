@@ -33,6 +33,9 @@ func copyConnection(destination net.Conn, source net.Conn) error {
 	if done, err := relayDownload(destination, source); done {
 		return err
 	}
+	if done, err := relayUpload(destination, source); done {
+		return err
+	}
 	_, err := bufio.CopyWithIncreateBuffer(destination, source, bufio.DefaultIncreaseBufferAfter, bufio.DefaultBatchSize)
 	return err
 }
