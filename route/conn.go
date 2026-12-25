@@ -306,7 +306,7 @@ func (m *ConnectionManager) deleteURLTestHistory(chain []adapter.Outbound, err e
 }
 
 func (m *ConnectionManager) connectionCopy(ctx context.Context, source net.Conn, destination net.Conn, direction bool, done *atomic.Bool, onClose N.CloseHandlerFunc) {
-	_, err := bufio.CopyWithIncreateBuffer(destination, source, bufio.DefaultIncreaseBufferAfter, bufio.DefaultBatchSize)
+	err := copyConnection(destination, source)
 	m.finishConnectionCopy(ctx, source, destination, err, direction, done, onClose)
 }
 
