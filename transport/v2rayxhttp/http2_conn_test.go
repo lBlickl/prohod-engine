@@ -64,7 +64,7 @@ func TestFrameSizeCap(t *testing.T) {
 				reader := bytes.NewReader(c.input)
 				conn = &readerConn{reader}
 			}
-			output, err := io.ReadAll(&frameSizeCapConn{Conn: conn})
+			output, err := io.ReadAll(newHTTP2Conn(conn, 0))
 			require.NoError(t, err, name)
 			require.Equal(t, c.expected, output, name)
 		}

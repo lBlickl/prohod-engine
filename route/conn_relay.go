@@ -17,10 +17,11 @@ import (
 // A connection over QUIC is a stream: the goroutine that receives the packets of all streams gives the
 // data to the goroutine that copies the stream, which writes it to the client. A quic-go stream can
 // save this hand-over (its IOMode one): the goroutine that receives a packet writes the data to the
-// client's socket itself, and the copy sleeps for as long as the socket takes everything.
+// client's socket itself, and the copy sleeps for as long as the socket takes everything. A download of
+// XHTTP over HTTP/2 does the same with the goroutine that reads the connection.
 
 // streamPusher is a stream of a multiplexed connection that can write its data to a socket itself
-// (quic-go, stream_push.go).
+// (quic-go, stream_push.go; transport/v2rayxhttp, http2_download.go).
 type streamPusher interface {
 	CanRelay() bool
 	// RelayTo returns nil when the usual copy has to go on, for the end of the stream or an error of

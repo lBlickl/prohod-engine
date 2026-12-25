@@ -510,7 +510,7 @@ func newHTTP2Connection(tlsDialer tls.Dialer, serverAddr M.Socksaddr, keepAliveP
 		if err != nil {
 			return nil, err
 		}
-		return connection.tracker.track(&frameSizeCapConn{Conn: conn}, nil)
+		return connection.tracker.track(newHTTP2Conn(conn, streamWindow), nil)
 	}
 	connection.transport.ReadIdleTimeout = keepAlivePeriod
 	connection.transport.IdleConnTimeout = connectionIdleTimeout
@@ -534,6 +534,11 @@ func newHTTP2Transport(streamWindow int) *http2.Transport {
 	// the pool it got belongs to that transport; with none it dials by DialTLSContext
 	transport.ConnPool = nil
 	return transport
+}
+
+func (c *poolClient) isHTTP2() bool {
+	_, isHTTP2 := c.connection.(*http2Connection)
+	return isHTTP2
 }
 
 func (c *http2Connection) roundTrip(request *http.Request) (*http.Response, error) {

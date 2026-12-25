@@ -10,11 +10,13 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/sagernet/sing-box/common/readwait"
 	"github.com/sagernet/sing-box/common/tls"
 	"github.com/sagernet/sing/common/baderror"
+	"github.com/sagernet/sing/common/buf"
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
@@ -54,6 +56,11 @@ type session struct {
 	pending    []byte
 	pendingErr error
 	flowing    bool
+	// waitsEmpty: the download is of HTTP/2, a read of nothing waits for data.
+	waitsEmpty bool
+	// taken is where the data of the download comes when it does not go through
+	// the HTTP/2 client (http2_conn.go), until the answer is there.
+	taken atomicDownload
 
 	// streamUpload is the body of the request that streams the upload: closing
 	// its reading end with an error is what releases a Write blocked on a
@@ -143,7 +150,10 @@ func (s *session) count(client *poolClient) {
 // the dial returns then, before any response, since the server may hold the
 // response of a download until the first upload arrives.
 func (s *session) withConnectTrace(ctx context.Context) context.Context {
-	var once sync.Once
+	var (
+		once sync.Once
+		conn *http2Conn
+	)
 	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		GotConn: func(info httptrace.GotConnInfo) {
 			once.Do(func() {
@@ -151,6 +161,18 @@ func (s *session) withConnectTrace(ctx context.Context) context.Context {
 				s.remoteAddr = info.Conn.RemoteAddr()
 				close(s.connected)
 			})
+			// The HTTP/2 client may send a request again on another connection.
+			if tracked, isTracked := info.Conn.(*trackedConn); isTracked {
+				conn, _ = tracked.Conn.(*http2Conn)
+			}
+			if taken := s.taken.Load(); taken != noDownload {
+				s.taken.CompareAndSwap(taken, nil)
+			}
+		},
+		WroteHeaders: func() {
+			if conn != nil {
+				conn.claim(&s.taken)
+			}
 		},
 	})
 }
@@ -176,11 +198,19 @@ func (s *session) waitConnected(ctx context.Context) error {
 // startDownload sends the request whose response body is the download.
 func (s *session) startDownload(client *poolClient, request *http.Request) {
 	request = request.WithContext(s.withConnectTrace(request.Context()))
+	s.waitsEmpty = client.isHTTP2()
 	go func() {
 		response, err := client.roundTrip(request)
+		taken := s.taken.Swap(noDownload)
 		if err != nil {
+			if taken != nil {
+				taken.close()
+			}
 			s.fail(E.Cause(err, "xhttp: download"))
 			return
+		}
+		if taken != nil {
+			response.Body = newDownloadBody(taken, response)
 		}
 		if response.StatusCode != http.StatusOK {
 			// Not read to its end first: the body of an error may never end,
@@ -252,7 +282,11 @@ func (s *session) fail(err error) {
 	if !s.failure.CompareAndSwap(nil, failure) {
 		failure = s.failure.Load()
 	}
-	s.setDownload(nil, failure.err)
+	if !s.setDownload(nil, failure.err) {
+		if body, isTaken := s.download.(*downloadBody); isTaken {
+			body.download.end()
+		}
+	}
 	if s.streamUpload != nil {
 		s.streamUpload.closeRead(failure.err)
 	}
@@ -310,8 +344,8 @@ func (s *session) Read(b []byte) (int, error) {
 		return 0, s.ioError(err)
 	}
 	n, err := s.download.Read(b)
-	if n > 0 && s.unanswered.Load() {
-		s.unanswered.Store(false)
+	if n > 0 {
+		s.gotData()
 	}
 	s.flowing = n == len(b)
 	if err != nil {
@@ -325,11 +359,70 @@ const probeSize = 512
 
 // CreateReadWaiter lets the copy loop of sing wait for download data without
 // its buffer: an idle session otherwise held a 32 KiB buffer for as long as
-// the server stayed silent. The response body of HTTP/2 and 3 can't be peeked,
-// so the waiter reads a small probe and hands it over before anything else;
-// while data keeps filling whole buffers it reads straight away.
+// the server stayed silent. The response body of HTTP/2 waits for data also for
+// a read of nothing. Those of HTTP/1.1 and 3 do not and can't be peeked, so the
+// waiter reads a small probe there and hands it over before anything else, in a
+// write of its own; while data keeps filling whole buffers it reads straight away.
 func (s *session) CreateReadWaiter() (N.ReadWaiter, bool) {
-	return readwait.NewPeekWaiter(s, s.waitData), true
+	return &sessionWaiter{PeekWaiter: readwait.NewPeekWaiter(s, s.waitData), session: s}, true
+}
+
+type sessionWaiter struct {
+	*readwait.PeekWaiter
+	session *session
+	options N.ReadWaitOptions
+}
+
+func (w *sessionWaiter) InitializeReadWaiter(options N.ReadWaitOptions) (needCopy bool) {
+	w.options = options
+	return w.PeekWaiter.InitializeReadWaiter(options)
+}
+
+func (w *sessionWaiter) WaitReadBuffer() (*buf.Buffer, error) {
+	if download := w.session.directDownload(); download != nil {
+		buffer := download.waitReadBuffer(w.options)
+		if buffer != nil {
+			w.session.gotData()
+			return buffer, nil
+		}
+		// for the end of it
+	}
+	return w.PeekWaiter.WaitReadBuffer()
+}
+
+// directDownload waits for the answer and returns the download if its data does
+// not go through the HTTP/2 client and is what the server has read, not packed.
+func (s *session) directDownload() *http2Download {
+	<-s.downloadReady
+	body, isTaken := s.download.(*downloadBody)
+	if !isTaken || body.response.Uncompressed {
+		return nil
+	}
+	return body.download
+}
+
+// CanRelay and RelayTo let the goroutine that reads the connection write the
+// download to the socket of the client (route/conn_relay.go).
+func (s *session) CanRelay() bool {
+	return canRelay && s.waitsEmpty
+}
+
+func (s *session) RelayTo(socket syscall.RawConn, moved func(n int)) error {
+	download := s.directDownload()
+	if download == nil {
+		return nil
+	}
+	return download.relayTo(&socketSink{socket: socket, moved: func(n int) {
+		s.gotData()
+		moved(n)
+	}})
+}
+
+// gotData is called when data of the server has been read.
+func (s *session) gotData() {
+	if s.unanswered.Load() {
+		s.unanswered.Store(false)
+	}
 }
 
 func (s *session) waitData() error {
@@ -337,12 +430,17 @@ func (s *session) waitData() error {
 	if s.download == nil || len(s.pending) > 0 || s.pendingErr != nil || s.flowing {
 		return nil
 	}
+	if s.waitsEmpty {
+		// The error comes again with the read behind this one.
+		s.download.Read(nil)
+		return nil
+	}
 	if s.probe == nil {
 		s.probe = make([]byte, probeSize)
 	}
 	n, err := s.download.Read(s.probe)
-	if n > 0 && s.unanswered.Load() {
-		s.unanswered.Store(false)
+	if n > 0 {
+		s.gotData()
 	}
 	s.pending = s.probe[:n]
 	s.pendingErr = err
