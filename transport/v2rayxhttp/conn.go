@@ -55,10 +55,10 @@ type session struct {
 	pendingErr error
 	flowing    bool
 
-	// streamBody is the body of the request that streams the upload: closing it
-	// with an error is what releases a Write blocked on a failed request.
-	streamBody   *io.PipeReader
-	streamUpload *io.PipeWriter
+	// streamUpload is the body of the request that streams the upload: closing
+	// its reading end with an error is what releases a Write blocked on a
+	// failed request.
+	streamUpload *uploadPipe
 	packetUpload *uploader
 	// uploadWritten is closed when the upload stream is over: the request
 	// written to its end (stream-one), answered to its end (stream-up), or
@@ -253,8 +253,8 @@ func (s *session) fail(err error) {
 		failure = s.failure.Load()
 	}
 	s.setDownload(nil, failure.err)
-	if s.streamBody != nil {
-		s.streamBody.CloseWithError(failure.err)
+	if s.streamUpload != nil {
+		s.streamUpload.closeRead(failure.err)
 	}
 	if s.packetUpload != nil {
 		s.packetUpload.interrupt(failure.err)
@@ -402,7 +402,7 @@ func (s *session) Close() error {
 		}
 	case s.streamUpload != nil:
 		// the end of the request body: the HTTP client writes what it holds
-		s.streamUpload.Close()
+		s.streamUpload.closeWrite()
 		sent = s.uploadWritten
 	}
 	if sent == nil {
@@ -465,8 +465,8 @@ func (s *session) closeDownload() {
 func (s *session) doTeardown() {
 	s.cancel()
 	s.closeDownload()
-	if s.streamBody != nil {
-		s.streamBody.CloseWithError(net.ErrClosed)
+	if s.streamUpload != nil {
+		s.streamUpload.closeRead(net.ErrClosed)
 	}
 	if s.packetUpload != nil {
 		s.packetUpload.interrupt(net.ErrClosed)

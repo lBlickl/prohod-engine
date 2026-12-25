@@ -3,6 +3,7 @@ package v2rayxhttp
 import (
 	"context"
 	"errors"
+	"io"
 	"math"
 	"math/rand/v2"
 	"net"
@@ -536,7 +537,27 @@ func newHTTP2Transport(streamWindow int) *http2.Transport {
 }
 
 func (c *http2Connection) roundTrip(request *http.Request) (*http.Response, error) {
+	if request.Body != nil {
+		request.Body = frameBody{request.Body}
+	}
+	if getBody := request.GetBody; getBody != nil {
+		request.GetBody = func() (io.ReadCloser, error) {
+			body, err := getBody()
+			return frameBody{body}, err
+		}
+	}
 	return c.transport.RoundTrip(request)
+}
+
+// frameBody is a request body of which the HTTP/2 client makes DATA frames of
+// maxWriteFrameSize with their header, not without it: TLS puts as much into a
+// record, and with 9 bytes more every frame became two records, and two writes.
+type frameBody struct {
+	io.ReadCloser
+}
+
+func (b frameBody) Read(p []byte) (int, error) {
+	return b.ReadCloser.Read(p[:min(len(p), maxWriteFrameSize-frameHeaderSize)])
 }
 
 func (c *http2Connection) close() {

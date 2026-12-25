@@ -10,7 +10,6 @@ package v2rayxhttp
 
 import (
 	"context"
-	"io"
 	"net"
 	"net/netip"
 	"time"
@@ -267,8 +266,8 @@ func (c *Client) dialStreamOne(s *session) error {
 	}
 	s.hold(client)
 	s.count(client)
-	s.streamBody, s.streamUpload = io.Pipe()
-	s.startDownload(client, c.up.newStreamRequest(s.withUploadTrace(s.ctx), c.upScheme, "", s.streamBody))
+	s.streamUpload = newUploadPipe()
+	s.startDownload(client, c.up.newStreamRequest(s.withUploadTrace(s.ctx), c.upScheme, "", s.streamUpload))
 	return nil
 }
 
@@ -280,10 +279,10 @@ func (c *Client) dialStreamUp(s *session) error {
 		return err
 	}
 	sessionID := c.up.newSessionID()
-	s.streamBody, s.streamUpload = io.Pipe()
+	s.streamUpload = newUploadPipe()
 	s.startDownload(downClient, c.down.newStreamRequest(s.ctx, c.downScheme, sessionID, nil))
 	s.hold(upClient)
-	s.startStreamUpload(upClient, c.up.newStreamRequest(s.ctx, c.upScheme, sessionID, s.streamBody))
+	s.startStreamUpload(upClient, c.up.newStreamRequest(s.ctx, c.upScheme, sessionID, s.streamUpload))
 	return nil
 }
 

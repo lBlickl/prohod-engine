@@ -10,6 +10,8 @@ import (
 // protocol's initial value and what Chrome sends.
 const maxWriteFrameSize = 16 * 1024
 
+const frameHeaderSize = 9
+
 // frameSizeCapConn lowers the SETTINGS_MAX_FRAME_SIZE of the server's first
 // SETTINGS frame to maxWriteFrameSize before the HTTP/2 client reads it.
 //
@@ -42,7 +44,7 @@ func (c *frameSizeCapConn) Read(b []byte) (int, error) {
 		return c.Conn.Read(b)
 	}
 	c.done = true
-	frame := make([]byte, 9, 9+64)
+	frame := make([]byte, frameHeaderSize, frameHeaderSize+64)
 	_, err := io.ReadFull(c.Conn, frame)
 	if err != nil {
 		return 0, err
