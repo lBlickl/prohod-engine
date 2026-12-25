@@ -110,12 +110,14 @@ func TestUploadFrames(t *testing.T) {
 	}
 	config, err := newRequestConfig(option.V2RayXHTTPBaseOptions{}, modePacketUp)
 	require.NoError(t, err)
+	var packet uploadData
+	packet.append(data)
 	// the first request comes before the settings of the server, without its frame size
-	send(config.newPacketRequest(context.Background(), "https", "session", "0", data))
+	send(config.newPacketRequest(context.Background(), "https", "session", "0", packet))
 	dialer.access.Lock()
 	dialer.writes = nil
 	dialer.access.Unlock()
-	send(config.newPacketRequest(context.Background(), "https", "session", "1", data))
+	send(config.newPacketRequest(context.Background(), "https", "session", "1", packet))
 	pipe := newUploadPipe()
 	go func() {
 		pipe.Write(data)

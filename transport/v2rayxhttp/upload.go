@@ -1,10 +1,13 @@
 package v2rayxhttp
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -45,7 +48,7 @@ type uploader struct {
 	backlog   int
 
 	access   sync.Mutex
-	pending  []byte
+	pending  uploadData
 	err      error
 	readable chan struct{}
 	writable chan struct{}
@@ -93,6 +96,46 @@ func newUploader(s *session, client *Client, sessionID string, current *poolClie
 	}
 }
 
+// uploadData is the data of one packet-up request, in the pieces it was gathered
+// in. A request carries up to a megabyte: in one slice, which grows, all of it
+// was copied several times.
+type uploadData struct {
+	pieces [][]byte
+	size   int
+}
+
+// maxUploadPiece is what the copy loop writes at a time on a busy upload.
+const maxUploadPiece = 64 * 1024
+
+func (d *uploadData) append(b []byte) {
+	d.size += len(b)
+	if len(d.pieces) > 0 {
+		last := d.pieces[len(d.pieces)-1]
+		n := min(cap(last)-len(last), len(b))
+		d.pieces[len(d.pieces)-1] = append(last, b[:n]...)
+		b = b[n:]
+	}
+	// Small writes get room for as much again.
+	room := min(d.size, maxUploadPiece)
+	switch {
+	case len(b) >= room:
+		d.pieces = append(d.pieces, bytes.Clone(b))
+	case len(b) > 0:
+		d.pieces = append(d.pieces, append(make([]byte, 0, room), b...))
+	}
+}
+
+// body may be called again for a request that has to be sent again. The usual
+// data in one piece goes in a type that net/http knows: over HTTP/1.1 it writes
+// the headers alone before a body that it might have to wait for.
+func (d uploadData) body() io.ReadCloser {
+	if len(d.pieces) == 1 {
+		return io.NopCloser(bytes.NewReader(d.pieces[0]))
+	}
+	pieces := net.Buffers(slices.Clone(d.pieces)) // which takes away from it what was read
+	return io.NopCloser(&pieces)
+}
+
 func notify(channel chan struct{}) {
 	select {
 	case channel <- struct{}{}:
@@ -109,10 +152,10 @@ func (u *uploader) write(b []byte) (int, error) {
 			u.access.Unlock()
 			return n, err
 		}
-		space := u.backlog - len(u.pending)
+		space := u.backlog - u.pending.size
 		if space > 0 {
 			take := min(space, len(b))
-			u.pending = append(u.pending, b[:take]...)
+			u.pending.append(b[:take])
 			b = b[take:]
 			n += take
 			u.access.Unlock()
@@ -133,7 +176,7 @@ func (u *uploader) write(b []byte) (int, error) {
 func (u *uploader) idle() bool {
 	u.access.Lock()
 	defer u.access.Unlock()
-	return len(u.pending) == 0 && u.inFlight.Load() == 0
+	return u.pending.size == 0 && u.inFlight.Load() == 0
 }
 
 // finish ends the uploader after a Close of its session: writes fail from then
@@ -156,7 +199,7 @@ func (u *uploader) interrupt(err error) {
 	if u.err == nil {
 		u.err = err
 	}
-	u.pending = nil
+	u.pending = uploadData{}
 	u.access.Unlock()
 	u.doneOnce.Do(func() { close(u.done) })
 	// The session is over, failed or closed and past its linger: its requests
@@ -219,15 +262,15 @@ func (u *uploader) run() {
 		// The backlog never exceeds the request size, so all of it fits in one
 		// request and is handed over without a copy.
 		data := u.pending
-		u.pending = nil
-		if len(data) > 0 {
+		u.pending = uploadData{}
+		if data.size > 0 {
 			// counted from here on, under the lock: idle must not see the gap
 			// between the backlog and the request
 			u.inFlight.Add(1)
-			u.inFlightSize.Add(int64(len(data)))
+			u.inFlightSize.Add(int64(data.size))
 		}
 		u.access.Unlock()
-		if len(data) == 0 {
+		if data.size == 0 {
 			continue // interrupted during the pause
 		}
 		notify(u.writable)
@@ -235,7 +278,7 @@ func (u *uploader) run() {
 		client, err := u.nextClient()
 		if err != nil {
 			u.inFlight.Add(-1)
-			u.inFlightSize.Add(-int64(len(data)))
+			u.inFlightSize.Add(-int64(data.size))
 			u.session.fail(E.Cause(err, "xhttp: upload"))
 			return
 		}
@@ -255,7 +298,7 @@ func (u *uploader) run() {
 func (u *uploader) hasPending() bool {
 	u.access.Lock()
 	defer u.access.Unlock()
-	return len(u.pending) > 0
+	return u.pending.size > 0
 }
 
 // waitInterval waits out what is left of the pause after the last request and
@@ -308,10 +351,10 @@ func (u *uploader) nextClient() (*poolClient, error) {
 	return client, nil
 }
 
-func (u *uploader) post(client *poolClient, seq string, data []byte, wrote chan struct{}) {
+func (u *uploader) post(client *poolClient, seq string, data uploadData, wrote chan struct{}) {
 	defer u.posts.Done()
 	defer func() {
-		u.inFlightSize.Add(-int64(len(data)))
+		u.inFlightSize.Add(-int64(data.size))
 		u.inFlight.Add(-1)
 		notify(u.answered)
 	}()
@@ -341,7 +384,7 @@ func (u *uploader) post(client *poolClient, seq string, data []byte, wrote chan 
 	ctx := u.postContext
 	if !u.client.upPool.watched {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, uploadTimeout+time.Duration(len(data))*time.Second/(8*1024))
+		ctx, cancel = context.WithTimeout(ctx, uploadTimeout+time.Duration(data.size)*time.Second/(8*1024))
 		defer cancel()
 	}
 	ctx = context.WithValue(ctx, packetRequestKey{}, true)

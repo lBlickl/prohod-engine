@@ -53,30 +53,30 @@ func (c *requestConfig) newStreamRequest(ctx context.Context, scheme string, ses
 }
 
 // newPacketRequest builds one packet-up upload carrying data.
-func (c *requestConfig) newPacketRequest(ctx context.Context, scheme string, sessionID string, seq string, data []byte) *http.Request {
+func (c *requestConfig) newPacketRequest(ctx context.Context, scheme string, sessionID string, seq string, data uploadData) *http.Request {
 	request := c.newRequest(ctx, c.uplinkHTTPMethod, scheme)
 	switch c.uplinkDataPlacement {
 	case placementHeader:
-		encoded := base64.RawURLEncoding.EncodeToString(data)
+		encoded := base64.RawURLEncoding.EncodeToString(bytes.Join(data.pieces, nil))
 		for i := 0; len(encoded) > 0; i++ {
 			size := min(c.chunkSize(), len(encoded))
 			request.Header.Set(c.uplinkDataKey+"-"+strconv.Itoa(i), encoded[:size])
 			encoded = encoded[size:]
 		}
 	case placementCookie:
-		encoded := base64.RawURLEncoding.EncodeToString(data)
+		encoded := base64.RawURLEncoding.EncodeToString(bytes.Join(data.pieces, nil))
 		for i := 0; len(encoded) > 0; i++ {
 			size := min(c.chunkSize(), len(encoded))
 			request.AddCookie(&http.Cookie{Name: c.uplinkDataKey + "_" + strconv.Itoa(i), Value: encoded[:size]})
 			encoded = encoded[size:]
 		}
 	default:
-		request.Body = io.NopCloser(bytes.NewReader(data))
-		request.ContentLength = int64(len(data))
+		request.Body = data.body()
+		request.ContentLength = int64(data.size)
 		// HTTP/2 replays a request the server refused with GOAWAY before it was
 		// processed; without GetBody it cannot (Xray dffc7ada).
 		request.GetBody = func() (io.ReadCloser, error) {
-			return io.NopCloser(bytes.NewReader(data)), nil
+			return data.body(), nil
 		}
 	}
 	c.applyPadding(request)
