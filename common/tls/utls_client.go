@@ -259,8 +259,9 @@ func (c *utlsALPNWrapper) HandshakeContext(ctx context.Context) error {
 
 // releaseHandshakeState drops what only the handshake reads: the ClientHello, the private
 // keys of the key shares (an ML-KEM-768 decapsulation key takes ~8 KiB) and the extension
-// objects. The connection keeps them for its whole life otherwise; after the handshake
-// uTLS works through the embedded Conn, which does not use them.
+// objects. The connection keeps them for its whole life otherwise. After the handshake
+// uTLS would need them for a new handshake only, which the uTLS copy refuses
+// (TestHelloRequestIsRefused).
 func releaseHandshakeState(uConn *utls.UConn) {
 	uConn.HandshakeState.Hello = nil
 	uConn.HandshakeState.ServerHello = nil
