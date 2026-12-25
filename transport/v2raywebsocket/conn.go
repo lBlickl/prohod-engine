@@ -15,8 +15,6 @@ import (
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
-	"github.com/sagernet/sing/common/debug"
-	E "github.com/sagernet/sing/common/exceptions"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/ws"
 	"github.com/sagernet/ws/wsutil"
@@ -25,13 +23,17 @@ import (
 type WebsocketConn struct {
 	net.Conn
 	*Writer
-	state          ws.State
-	reader         *wsutil.Reader
-	controlHandler wsutil.FrameHandlerFunc
-	remoteAddr     net.Addr
-	// inFrame tells that the next read is payload. It is false when a header comes next.
-	inFrame         bool
+	state      ws.State
+	frames     frameReader
+	remoteAddr net.Addr
+	// readError was found behind data that had to be given out first. The connection is over with it.
+	readError error
+
 	readWaitOptions N.ReadWaitOptions
+	// readWaiter is the one of the connection below, nil as long as that has none.
+	readWaiter N.ReadWaiter
+	// rest is what came behind a control frame that had to wait for the data before it.
+	rest *buf.Buffer
 }
 
 func NewConn(conn net.Conn, remoteAddr net.Addr, state ws.State) *WebsocketConn {
@@ -43,17 +45,11 @@ func NewConn(conn net.Conn, remoteAddr net.Addr, state ws.State) *WebsocketConn 
 		return defaultControlHandler(header, reader)
 	}
 	return &WebsocketConn{
-		Conn:  conn,
-		state: state,
-		reader: &wsutil.Reader{
-			Source:          conn,
-			State:           state,
-			SkipHeaderCheck: !debug.Enabled,
-			OnIntermediate:  controlHandler,
-		},
-		controlHandler: controlHandler,
-		remoteAddr:     remoteAddr,
-		Writer:         NewWriter(conn, state),
+		Conn:       conn,
+		state:      state,
+		frames:     frameReader{state: state, control: controlHandler},
+		remoteAddr: remoteAddr,
+		Writer:     NewWriter(conn, state),
 	}
 }
 
@@ -71,78 +67,196 @@ func (c *WebsocketConn) Close() error {
 }
 
 func (c *WebsocketConn) Read(b []byte) (n int, err error) {
+	if len(b) == 0 {
+		return 0, nil
+	}
 	for {
-		n, err = c.reader.Read(b)
-		if err == io.EOF || err == wsutil.ErrNoFrameAdvance {
-			c.inFrame = false
-		}
-		if n > 0 {
-			err = nil
-			return
-		}
-		if !E.IsMulti(err, io.EOF, wsutil.ErrNoFrameAdvance) {
-			err = wrapWsError(err)
-			return
-		}
-		err = c.nextData()
+		err = c.answer()
 		if err != nil {
-			return
+			return 0, err
+		}
+		var data []byte
+		if c.rest != nil {
+			data, err = c.takeRest(len(b))
+			if len(data) > 0 {
+				n = copy(b, data)
+				c.releaseRest()
+				return n, nil
+			}
+			c.releaseRest()
+		} else {
+			// Only what belongs to one frame: what follows it stays below, where it can be waited for.
+			n, err = c.Conn.Read(b[:min(int64(len(b)), c.frames.want())])
+			if n == 0 {
+				if err != nil {
+					return 0, c.frames.ended(err)
+				}
+				continue
+			}
+			data, _, err = c.frames.take(b[:n], n)
+			if len(data) > 0 {
+				return len(data), nil
+			}
+		}
+		if err != nil {
+			c.readError = err
 		}
 	}
 }
 
-// nextData reads up to the payload of the next frame with data.
-func (c *WebsocketConn) nextData() error {
-	for {
-		header, err := wrapWsError0(c.reader.NextFrame())
-		if err != nil {
-			return err
-		}
-		if header.OpCode.IsControl() {
-			err = wrapWsError(c.controlHandler(header, c.reader))
-			if err != nil {
-				return err
-			}
-			continue
-		}
-		if header.OpCode&ws.OpBinary == 0 {
-			err = wrapWsError(c.reader.Discard())
-			if err != nil {
-				return err
-			}
-			continue
-		}
-		c.inFrame = true
-		return nil
+// answer answers the control frame that has come, if one has. A close, or an error, ends the reading.
+func (c *WebsocketConn) answer() error {
+	if c.readError == nil && c.frames.controlReady {
+		c.readError = wrapWsError(c.frames.answer())
+	}
+	if c.readError != nil && c.rest != nil {
+		c.rest.Release()
+		c.rest = nil
+	}
+	return c.readError
+}
+
+func (c *WebsocketConn) takeRest(limit int) (data []byte, err error) {
+	data, rest, err := c.frames.take(c.rest.Bytes(), limit)
+	c.rest.Advance(c.rest.Len() - len(rest))
+	return
+}
+
+func (c *WebsocketConn) releaseRest() {
+	if c.rest.IsEmpty() {
+		c.rest.Release()
+		c.rest = nil
 	}
 }
 
 func (c *WebsocketConn) InitializeReadWaiter(options N.ReadWaitOptions) (needCopy bool) {
 	c.readWaitOptions = options
+	if c.rest != nil { // was made for the options before
+		c.rest = options.Copy(c.rest)
+	}
+	if c.readWaiter != nil {
+		// Also for the size of the reads: TLS takes more from the socket when the copy loop does.
+		c.readWaiter.InitializeReadWaiter(options)
+	}
 	return false
 }
 
-// WaitReadBuffer waits for the header of a frame without a buffer: a quiet connection would hold
-// the 64 KiB of the copy loop.
+// WaitReadBuffer returns the data of all the frames that the connection below has at hand: a server
+// sends frames of a few KiB, and each write to the client costs a walk through the network stack. It
+// waits for the first one only, and without a buffer.
 func (c *WebsocketConn) WaitReadBuffer() (buffer *buf.Buffer, err error) {
-	if !c.inFrame {
-		err = c.nextData()
+	for {
+		err = c.answer()
 		if err != nil {
-			return
+			return nil, err
+		}
+		if c.rest != nil {
+			buffer, c.rest = c.rest, nil
+		} else if c.findReadWaiter() {
+			buffer, err = c.readWaiter.WaitReadBuffer()
+			if err != nil {
+				return nil, c.frames.ended(err)
+			}
+		} else {
+			return c.waitReadBuffer()
+		}
+		err = c.unwrap(buffer)
+		if err != nil {
+			c.readError = err
+		}
+		if !buffer.IsEmpty() {
+			return buffer, nil
+		}
+		buffer.Release()
+	}
+}
+
+// findReadWaiter reports whether the connection below can wait for data without a buffer.
+func (c *WebsocketConn) findReadWaiter() bool {
+	if c.readWaiter != nil {
+		return true
+	}
+	// Behind the answer to the upgrade there may be data in between, until it has been read.
+	readWaiter, isReadWaiter := bufio.CreateReadWaiter(c.Conn)
+	if !isReadWaiter || readWaiter.InitializeReadWaiter(c.readWaitOptions) {
+		return false
+	}
+	c.readWaiter = readWaiter
+	return true
+}
+
+// unwrap makes of the frames in buffer their data, in one piece. An error, or a control frame, waits
+// for the data before it to be given out: the answer to it may have to wait.
+func (c *WebsocketConn) unwrap(buffer *buf.Buffer) error {
+	content := buffer.Bytes()
+	rest := content
+	var start, end int
+	for len(rest) > 0 {
+		var (
+			data []byte
+			err  error
+		)
+		data, rest, err = c.frames.take(rest, len(rest))
+		if err == nil && c.frames.controlReady && end == start {
+			err = wrapWsError(c.frames.answer())
+		}
+		if err != nil {
+			buffer.Advance(start)
+			buffer.Truncate(end - start)
+			return err
+		}
+		if len(data) > 0 {
+			if end == start { // the first data stays where it is
+				start = len(content) - len(rest) - len(data)
+				end = start
+			}
+			end += copy(content[end:], data)
+		}
+		if c.frames.controlReady {
+			if len(rest) > 0 {
+				c.rest = c.readWaitOptions.NewBufferSize(len(rest))
+				c.rest.Write(rest)
+				c.readWaitOptions.PostReturn(c.rest)
+			}
+			break
+		}
+	}
+	buffer.Advance(start)
+	buffer.Truncate(end - start)
+	return nil
+}
+
+// waitReadBuffer is WaitReadBuffer over a connection without a read waiter. It waits for the header of
+// a frame without a buffer: a quiet connection would hold the 64 KiB of the copy loop.
+func (c *WebsocketConn) waitReadBuffer() (buffer *buf.Buffer, err error) {
+	var small [ws.MaxControlFramePayloadSize]byte
+	for !c.frames.inData() {
+		err = c.answer()
+		if err != nil {
+			return nil, err
+		}
+		var n int
+		n, err = c.Conn.Read(small[:min(int64(len(small)), c.frames.want())])
+		if n == 0 {
+			if err != nil {
+				return nil, c.frames.ended(err)
+			}
+			continue
+		}
+		_, _, err = c.frames.take(small[:n], n)
+		if err != nil {
+			c.readError = err
 		}
 	}
 	buffer = c.readWaitOptions.NewBuffer()
-	for buffer.IsEmpty() {
-		var n int
-		n, err = c.Read(buffer.FreeBytes())
-		if err != nil {
-			buffer.Release()
-			return nil, err
-		}
-		buffer.Truncate(n)
+	n, err := c.Read(buffer.FreeBytes())
+	if err != nil {
+		buffer.Release()
+		return nil, err
 	}
+	buffer.Truncate(n)
 	c.readWaitOptions.PostReturn(buffer)
-	return
+	return buffer, nil
 }
 
 func (c *WebsocketConn) Write(p []byte) (n int, err error) {
@@ -205,7 +319,9 @@ func (c *EarlyWebsocketConn) WaitReadBuffer() (buffer *buf.Buffer, err error) {
 	if err != nil {
 		return
 	}
-	conn.InitializeReadWaiter(c.readWaitOptions)
+	if conn.readWaitOptions != c.readWaitOptions {
+		conn.InitializeReadWaiter(c.readWaitOptions)
+	}
 	return wrapWsError0(conn.WaitReadBuffer())
 }
 
