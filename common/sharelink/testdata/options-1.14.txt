@@ -241,6 +241,7 @@ hysteria2 idle_timeout sb
 hysteria2 inet4_bind_address denied: the local route
 hysteria2 inet6_bind_address denied: the local route
 hysteria2 initial_packet_size sb
+hysteria2 io_mode denied: the system
 hysteria2 keep_alive_period sb
 hysteria2 max_concurrent_streams sb
 hysteria2 netns denied: another object

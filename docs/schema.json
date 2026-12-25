@@ -11676,6 +11676,15 @@
             },
             "realm": {
               "$ref": "#/$defs/Hysteria2Realm"
+            },
+            "io_mode": {
+              "type": "string",
+              "enum": [
+                "off",
+                "batch",
+                "loop",
+                "one"
+              ]
             }
           },
           "required": [

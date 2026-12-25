@@ -40,6 +40,7 @@
   "bbr_profile": "",
   "brutal_debug": false,
   "disable_chrome_parrot": false,
+  "io_mode": "",
   "realm": {
     "server_url": "https://realm.example.com",
     "token": "",
@@ -266,6 +267,25 @@ Realm 的 Bearer 令牌，需与 realm 上配置的 `users[].token` 之一匹配
 与 realm 通信使用的 HTTP 客户端。
 
 参阅 [HTTP 客户端](/zh/configuration/shared/http-client/) 了解详情。
+
+#### io_mode
+
+!!! info "podkop-engine r36"
+
+连接的数据经过多少个 goroutine。每次在两个 goroutine 之间交接都可能唤醒另一个线程，在较慢的多核处理器上，
+这比处理数据本身的开销还大。
+
+可选值：
+
+* `off`：每一步都有自己的 goroutine。默认使用。
+* `batch`：goroutine 不变，但一次交接多个数据包。
+* `loop`：QUIC 连接的 goroutine 自己读写 UDP 套接字。
+* `one`：在 `loop` 的基础上，在可能时自己与客户端的 TCP 套接字交换数据。
+
+各模式传输的数据相同。除 `off` 外，数据包可能最多晚 2.5 毫秒，与后面的数据包一起发出。仅在 Linux 上生效，
+也适用于端口跳跃和 [obfs](#obfstype)。使用 [realm](#realm)、
+[obfs.max_packet_size](#obfsmax_packet_size) 大于 `1452`，或通过其他出站
+（[detour](/zh/configuration/shared/dial/#detour)）连接服务器时不生效。
 
 ### 拨号字段
 

@@ -40,6 +40,7 @@
   "bbr_profile": "",
   "brutal_debug": false,
   "disable_chrome_parrot": false,
+  "io_mode": "",
   "realm": {
     "server_url": "https://realm.example.com",
     "token": "",
@@ -270,6 +271,25 @@ Lease lifetime of the mapping.
 HTTP client used to talk to the realm.
 
 See [HTTP Client](/configuration/shared/http-client/) for details.
+
+#### io_mode
+
+!!! info "podkop-engine r36"
+
+How many goroutines the data of a connection passes. Each hand-over between two of them can wake another thread, which
+on a slow processor with several cores costs more than the work itself.
+
+One of:
+
+* `off`: every step has a goroutine of its own. Used by default.
+* `batch`: the same goroutines, but packets are handed over many at a time.
+* `loop`: the goroutine of the QUIC connection also reads and writes the UDP socket.
+* `one`: `loop`, and it moves the data to and from the TCP socket of the client where it can.
+
+The data is the same in every mode. Above `off` a packet may leave up to 2.5 ms later, together with the next ones. It
+takes effect on Linux, with port hopping and [obfs](#obfstype) too. It has none with [realm](#realm), with
+[obfs.max_packet_size](#obfsmax_packet_size) above `1452`, or if the server is reached through another outbound
+([detour](/configuration/shared/dial/#detour)).
 
 ### Dial Fields
 

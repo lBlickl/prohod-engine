@@ -221,6 +221,8 @@ type Hysteria2OutboundOptions struct {
 	BrutalDebug         bool            `json:"brutal_debug,omitempty"`
 	DisableChromeParrot bool            `json:"disable_chrome_parrot,omitempty"`
 	Realm               *Hysteria2Realm `json:"realm,omitempty"`
+	// podkop-engine: quic.Config.IOMode by its name, empty is off
+	IOMode string `json:"io_mode,omitempty" enum:"off,batch,loop,one"`
 }
 
 type HysteriaRealmUser struct {

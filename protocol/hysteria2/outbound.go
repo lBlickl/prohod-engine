@@ -167,6 +167,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		BBRProfile:   options.BBRProfile,
 		ChromeParrot: !options.DisableChromeParrot,
 		RealmOptions: realmOptions,
+		IOMode:       options.IOMode,
 	})
 	if err != nil {
 		return nil, err

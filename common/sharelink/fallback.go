@@ -74,7 +74,7 @@ var deniedNames = map[string]string{
 	"protect_path": "the local route", "network_strategy": "the local route", "network_type": "the local route",
 	"fallback_network_type": "the local route", "fallback_delay": "the local route",
 	// features of the system
-	"engine": "the system", "kernel_tx": "the system", "kernel_rx": "the system",
+	"engine": "the system", "kernel_tx": "the system", "kernel_rx": "the system", "io_mode": "the system",
 	// how long a dial of this host may wait: a server that never answers a handshake
 	// would hold every connection for as long as its link says, and the pause between
 	// the pieces of a fragmented ClientHello is slept through whatever happens meanwhile
