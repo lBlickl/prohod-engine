@@ -3,6 +3,7 @@
 package badtls
 
 import (
+	"github.com/sagernet/sing-box/common/copyturn"
 	"github.com/sagernet/sing/common/buf"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/common/tls"
@@ -15,6 +16,7 @@ type ReadWaitConn struct {
 	rawConn         *RawConn
 	readWaitOptions N.ReadWaitOptions
 	readHold        bool
+	endsTurns       bool  // see copyturn
 	readError       error // found by drain behind the data that it returned
 }
 
@@ -34,6 +36,7 @@ func NewReadWaitConn(conn tls.Conn) (tls.Conn, error) {
 
 func (c *ReadWaitConn) InitializeReadWaiter(options N.ReadWaitOptions) (needCopy bool) {
 	c.readWaitOptions = options
+	c.endsTurns = copyturn.Needed()
 	if options.IncreaseBuffer {
 		// The copy loop has moved 512 kB and takes 64 KiB at once from now on.
 		c.rawConn.SetReadAhead(true)
@@ -90,6 +93,10 @@ const (
 	recordTypeAlert           = 21
 	recordTypeApplicationData = 23
 	handshakeHeaderLen        = 4
+
+	// bulkRecordLen is less than what a record of a transfer carries: a server that begins with small
+	// ones fills one segment with each (tcpMSSEstimate of crypto/tls, 1208 bytes with all around it).
+	bulkRecordLen = 1024
 )
 
 // drain adds to buffer the application data of the complete records that are already in the raw
@@ -103,6 +110,11 @@ const (
 // records, a call takes one.
 //
 // Whatever ends the connection stays in it and ends the next call, behind the data.
+//
+// The records of a transfer end the turn on the way (copyturn), small ones do not: one of them may be
+// the answer to a small question, which waits in buffer until drain returns, and one goroutine reads for
+// all streams of an HTTP/2 connection. Beside four uploads through XHTTP on an emulated 24Kc half of the
+// answers came after 316 ms when each window update of the server ended a turn.
 func (c *ReadWaitConn) drain(buffer *buf.Buffer) {
 	for buffer.FreeLen() > 0 && c.rawConn.Input.Len() == 0 && c.rawConn.RawInput.Len() > 0 {
 		switch c.rawConn.RawInput.Bytes()[0] {
@@ -123,6 +135,9 @@ func (c *ReadWaitConn) drain(buffer *buf.Buffer) {
 		}
 		n, _ := c.rawConn.Input.Read(buffer.FreeBytes())
 		buffer.Truncate(buffer.Len() + n)
+		if c.endsTurns && n >= bulkRecordLen {
+			copyturn.End()
+		}
 	}
 }
 
