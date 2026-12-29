@@ -8,13 +8,13 @@ replace github.com/sagernet/sing-box => ../
 
 // The modules sing-box is built with here (../go.mod says what for): Go reads the replaces of the main module
 // alone, which is this one in the tests. Kept equal to those of ../go.mod.
-replace github.com/sagernet/sing-vmess => github.com/FiyeroT/sing-vmess v0.2.9-pdk.5
+replace github.com/sagernet/sing-vmess => github.com/FiyeroT/sing-vmess v0.2.9-pdk.6
 
-replace github.com/sagernet/quic-go => github.com/podkop-net/quic-go v0.61.0-sing-box-mod.16-pdk.3
+replace github.com/sagernet/quic-go => github.com/podkop-net/quic-go v0.61.0-sing-box-mod.16-pdk.4
 
-replace github.com/sagernet/sing-quic => github.com/podkop-net/sing-quic v0.7.2-pdk.6
+replace github.com/sagernet/sing-quic => github.com/podkop-net/sing-quic v0.7.2-pdk.7
 
-replace github.com/metacubex/utls => github.com/podkop-net/utls v1.9.0-alpha.1-pdk.2
+replace github.com/metacubex/utls => github.com/podkop-net/utls v1.9.0-alpha.1-pdk.3
 
 replace golang.org/x/crypto => github.com/podkop-net/crypto v0.57.0-pdk.4
 

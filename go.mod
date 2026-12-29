@@ -192,20 +192,25 @@ require (
 	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
 )
 
-replace github.com/sagernet/sing-vmess => github.com/FiyeroT/sing-vmess v0.2.9-pdk.5
+// Vision: the copy loop reads the connection itself, a connection that waits holds no buffer, and the padding ends where
+// the server looks for its end
+replace github.com/sagernet/sing-vmess => github.com/FiyeroT/sing-vmess v0.2.9-pdk.6
 
 // Chrome's QUIC ClientHello in the order of the CPU: ChaCha20 first without AES hardware, as Chrome
-// does; the count of the peer's packets of a connection (ConnectionStats)
-replace github.com/sagernet/quic-go => github.com/podkop-net/quic-go v0.61.0-sing-box-mod.16-pdk.3
+// does; the count of the peer's packets of a connection, and of those thrown away on this side (ConnectionStats); the work
+// of a client connection on fewer goroutines (Config.IOMode)
+replace github.com/sagernet/quic-go => github.com/podkop-net/quic-go v0.61.0-sing-box-mod.16-pdk.4
 
 // the statistics of the current QUIC connection of a hysteria2 or tuic client; the port mapping of a
-// realm left out of a build with podkop_slim
-replace github.com/sagernet/sing-quic => github.com/podkop-net/sing-quic v0.7.2-pdk.6
+// realm left out of a build with podkop_slim; hysteria2 clients with an IOMode; BBR with uploads in pieces and with less of
+// a queue in front of the line
+replace github.com/sagernet/sing-quic => github.com/podkop-net/sing-quic v0.7.2-pdk.7
 
 // a private key for every classical key share of a ClientHello (Firefox completes the handshake
 // with a server that picks its P-256 share), the server's Certificate hashed as received (a server
-// that sends signed_certificate_timestamp before status_request is verified)
-replace github.com/metacubex/utls => github.com/podkop-net/utls v1.9.0-alpha.1-pdk.2
+// that sends signed_certificate_timestamp before status_request is verified); a server that asks for a new handshake is
+// refused; a read of all the records that are there, with a buffer for the moment of the read; a close without an alert
+replace github.com/metacubex/utls => github.com/podkop-net/utls v1.9.0-alpha.1-pdk.3
 
 // 32-bit MIPS only: Poly1305 on 26-bit limbs (one 32 x 32 -> 64-bit multiply per product) and a
 // ChaCha20 quarter round the compiler inlines, and on mipsle assembly for both, after the Linux kernel's
