@@ -71,12 +71,12 @@ func TestConnectionCopyDetectFlows(t *testing.T) {
 		downloaded := make(chan struct{})
 		go func() {
 			defer close(downloaded)
-			connections.connectionCopy(context.Background(), remote, tracked, true, &done, nil)
+			connections.connectionCopy(context.Background(), remote, tracked, true, &done, new(atomic.Bool), nil)
 		}()
 		uploaded := make(chan struct{})
 		go func() {
 			defer close(uploaded)
-			connections.connectionCopy(context.Background(), tracked, remote, false, &done, nil)
+			connections.connectionCopy(context.Background(), tracked, remote, false, &done, new(atomic.Bool), nil)
 		}()
 		go io.Copy(io.Discard, server)
 		_, err := server.Write(make([]byte, size))
@@ -154,11 +154,11 @@ func TestConnectionCopyGivenUp(t *testing.T) {
 	var done atomic.Bool
 	finished := make(chan struct{}, 2)
 	go func() {
-		connections.connectionCopy(context.Background(), remote, tracked, true, &done, nil)
+		connections.connectionCopy(context.Background(), remote, tracked, true, &done, new(atomic.Bool), nil)
 		finished <- struct{}{}
 	}()
 	go func() {
-		connections.connectionCopy(context.Background(), tracked, remote, false, &done, nil)
+		connections.connectionCopy(context.Background(), tracked, remote, false, &done, new(atomic.Bool), nil)
 		finished <- struct{}{}
 	}()
 	_, err = server.Write(make([]byte, size))

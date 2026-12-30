@@ -29,21 +29,22 @@ type streamPusher interface {
 	RelayTo(socket syscall.RawConn, moved func(n int)) error
 }
 
-// copyConnection copies source to destination until source ends.
-func copyConnection(destination net.Conn, source net.Conn) error {
-	if done, err := relayDownload(destination, source); done {
-		return err
+// copyConnection copies source to destination until source ends. moved reports, for a download only,
+// whether that brought any data.
+func copyConnection(destination net.Conn, source net.Conn) (moved bool, err error) {
+	if done, err := relayDownload(destination, source, &moved); done {
+		return moved, err
 	}
 	if done, err := relayUpload(destination, source); done {
-		return err
+		return true, err
 	}
-	_, err := bufio.CopyWithIncreateBuffer(endsTurns(destination, source), source, bufio.DefaultIncreaseBufferAfter, bufio.DefaultBatchSize)
-	return err
+	n, err := bufio.CopyWithIncreateBuffer(endsTurns(destination, source), source, bufio.DefaultIncreaseBufferAfter, bufio.DefaultBatchSize)
+	return moved || n > 0, err
 }
 
 // relayDownload moves the data of source to destination if source is a streamPusher and destination a
 // socket. If it reports false, the usual copy has to go on with what is left, which may be everything.
-func relayDownload(destination net.Conn, source net.Conn) (done bool, err error) {
+func relayDownload(destination net.Conn, source net.Conn, moved *bool) (done bool, err error) {
 	// The stream may be below connections that cannot be left out yet.
 	if stream, isStream := common.Cast[streamPusher](source); !isStream || !stream.CanRelay() {
 		return false, nil
@@ -62,6 +63,7 @@ func relayDownload(destination net.Conn, source net.Conn) (done bool, err error)
 	} else if err != nil {
 		return true, err
 	}
+	*moved = true
 	writer, writeCounters := N.UnwrapCountWriter(destination, nil)
 	n, err := writer.Write(buffer.Bytes())
 	buffer.Release()

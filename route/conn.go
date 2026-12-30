@@ -165,7 +165,7 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 		remoteConn = spoofConn
 	}
 	conn, onClose = m.guard.track(conn, remoteConn, onClose)
-	var done atomic.Bool
+	var done, unanswered atomic.Bool
 	if closed, _ := m.kickWriteHandshake(ctx, remoteConn, conn, false, true, &done, onClose); closed {
 		return
 	}
@@ -177,9 +177,9 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
 	if sourceEOF {
 		go m.finishConnectionCopy(ctx, conn, remoteConn, nil, false, &done, onClose)
 	} else {
-		go m.connectionCopy(ctx, conn, remoteConn, false, &done, onClose)
+		go m.connectionCopy(ctx, conn, remoteConn, false, &done, &unanswered, onClose)
 	}
-	go m.connectionCopy(ctx, remoteConn, conn, true, &done, onClose)
+	go m.connectionCopy(ctx, remoteConn, conn, true, &done, &unanswered, onClose)
 }
 
 func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dialer, conn N.PacketConn, metadata adapter.InboundContext, onClose N.CloseHandlerFunc) {
@@ -305,8 +305,15 @@ func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dial
 func (m *ConnectionManager) deleteURLTestHistory(chain []adapter.Outbound, err error) {
 }
 
-func (m *ConnectionManager) connectionCopy(ctx context.Context, source net.Conn, destination net.Conn, direction bool, done *atomic.Bool, onClose N.CloseHandlerFunc) {
-	err := copyConnection(destination, source)
+func (m *ConnectionManager) connectionCopy(ctx context.Context, source net.Conn, destination net.Conn, direction bool, done *atomic.Bool, unanswered *atomic.Bool, onClose N.CloseHandlerFunc) {
+	moved, err := copyConnection(destination, source)
+	if direction { // podkop-engine: who ends second closes at once (conn_stop.go)
+		if err == nil && !moved && !readAhead(source) && (unanswered.Swap(true) || stoppedByPeer(source)) {
+			err = net.ErrClosed
+		}
+	} else if stoppedByPeer(destination) && !unanswered.Swap(true) {
+		discardUpload(source, done)
+	}
 	m.finishConnectionCopy(ctx, source, destination, err, direction, done, onClose)
 }
 
@@ -412,6 +419,11 @@ func (m *ConnectionManager) kickWriteHandshake(ctx context.Context, source net.C
 		if err == nil || E.IsMulti(err, os.ErrInvalid, context.DeadlineExceeded, io.EOF) || E.IsTimeout(err) {
 			return false, sourceEOF
 		}
+	}
+	if !direction && stoppedByPeer(destination) {
+		// podkop-engine: no failure, the answer may be on its way (conn_stop.go). The copy of the
+		// upload meets the stop again.
+		return false, sourceEOF
 	}
 	if !done.Swap(true) {
 		if onClose != nil {

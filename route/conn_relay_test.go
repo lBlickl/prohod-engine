@@ -18,6 +18,7 @@ import (
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/interrupt"
 	"github.com/sagernet/sing-box/common/readwait"
+	"github.com/sagernet/sing/common"
 	singBufio "github.com/sagernet/sing/common/bufio"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -172,7 +173,7 @@ func TestRelayDownload(t *testing.T) {
 			}()
 			copied := make(chan error, 1)
 			go func() {
-				err := copyConnection(client, source)
+				_, err := copyConnection(client, source)
 				near.Close()
 				copied <- err
 			}()
@@ -199,21 +200,21 @@ func TestRelayDownloadErrors(t *testing.T) {
 	stream := &pushStream{Conn: remote, reader: bufio.NewReader(remote), fail: errors.New("socket")}
 	near, _ := socketPair(t)
 	go server.Write([]byte("first"))
-	require.ErrorIs(t, copyConnection(near, readwait.NewQUICStreamConn(stream)), stream.fail)
+	require.ErrorIs(t, common.Error(copyConnection(near, readwait.NewQUICStreamConn(stream))), stream.fail)
 
 	// a client that is gone before the first data
 	near.Close()
 	stream.fail = nil
 	go server.Write([]byte("first"))
-	require.ErrorIs(t, copyConnection(near, readwait.NewQUICStreamConn(stream)), net.ErrClosed)
+	require.ErrorIs(t, common.Error(copyConnection(near, readwait.NewQUICStreamConn(stream))), net.ErrClosed)
 
 	// a server that ends without data, and one that fails
 	near, _ = socketPair(t)
 	server.Close()
 	stream.calls = 0
-	require.NoError(t, copyConnection(near, readwait.NewQUICStreamConn(stream)))
+	require.NoError(t, common.Error(copyConnection(near, readwait.NewQUICStreamConn(stream))))
 	remote.Close()
-	require.ErrorIs(t, copyConnection(near, readwait.NewQUICStreamConn(stream)), io.ErrClosedPipe)
+	require.ErrorIs(t, common.Error(copyConnection(near, readwait.NewQUICStreamConn(stream))), io.ErrClosedPipe)
 	require.Zero(t, stream.calls)
 }
 

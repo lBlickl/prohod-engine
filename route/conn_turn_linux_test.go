@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/common/copyturn"
+	"github.com/sagernet/sing/common"
 	N "github.com/sagernet/sing/common/network"
 
 	"github.com/stretchr/testify/require"
@@ -65,7 +66,7 @@ func TestCopyEndsItsTurn(t *testing.T) {
 		conn := new(fullConn)
 		ended := make(chan error, copies)
 		for range copies {
-			go func() { ended <- copyConnection(conn, conn) }()
+			go func() { ended <- common.Error(copyConnection(conn, conn)) }()
 		}
 		// Beside other processes the copies stop asking for a while, up to a second each time, because what the
 		// others take of the processor looks like a goroutine that computes. Answers in such a while say nothing
