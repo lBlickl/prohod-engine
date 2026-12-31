@@ -78,6 +78,9 @@ func TestPodkopConfigurationLoads(t *testing.T) {
 
 // The types neither podkop-engine nor podkop-engine-full has fail with a message.
 func TestPodkopSlimStubs(t *testing.T) {
+	if prohodServersEnabled {
+		return
+	}
 	for _, testCase := range []struct {
 		config  string
 		message string

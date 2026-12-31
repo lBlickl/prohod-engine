@@ -23,24 +23,6 @@ import (
 
 const notIncludedSlim = " is not included in this build (podkop_slim)"
 
-func registerNonPodkopInbounds(registry *inbound.Registry) {
-	stubInbound(registry, C.TypeTun)
-	stubInbound(registry, C.TypeRedirect)
-	stubInbound(registry, C.TypeSOCKS)
-	stubInbound(registry, C.TypeHTTP)
-	stubInbound(registry, C.TypeShadowsocks)
-	stubInbound(registry, C.TypeSnell)
-	stubInbound(registry, C.TypeVMess)
-	stubInbound(registry, C.TypeTrojan)
-	stubInbound(registry, C.TypeNaive)
-	stubInbound(registry, C.TypeShadowTLS)
-	stubInbound(registry, C.TypeVLESS)
-	stubInbound(registry, C.TypeAnyTLS)
-	stubInbound(registry, C.TypeHysteria)
-	stubInbound(registry, C.TypeTUIC)
-	stubInbound(registry, C.TypeHysteria2)
-}
-
 func registerNonPodkopOutbounds(registry *outbound.Registry) {
 	stubOutbound(registry, C.TypeBridge, notIncludedSlim)
 	// a section whose group has no server refuses its connections through a selector of a
