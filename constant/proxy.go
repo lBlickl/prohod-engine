@@ -16,6 +16,7 @@ const (
 	TypeVMess              = "vmess"
 	TypeTrojan             = "trojan"
 	TypeTrustTunnel        = "trusttunnel"
+	TypeMieru              = "mieru"
 	TypeNaive              = "naive"
 	TypeWireGuard          = "wireguard"
 	TypeAmneziaWG          = "amneziawg"
@@ -84,6 +85,8 @@ func ProxyDisplayName(proxyType string) string {
 		return "Trojan"
 	case TypeTrustTunnel:
 		return "TrustTunnel"
+	case TypeMieru:
+		return "Mieru"
 	case TypeNaive:
 		return "Naive"
 	case TypeWireGuard:

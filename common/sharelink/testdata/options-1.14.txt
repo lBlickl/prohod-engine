@@ -306,6 +306,39 @@ hysteria2 tls.utls.enabled sb
 hysteria2 tls.utls.fingerprint sb
 hysteria2 udp_fragment sb
 hysteria2 up_mbps sb
+mieru bind_address_no_port denied: the local route
+mieru bind_interface denied: the local route
+mieru connect_timeout sb
+mieru detour denied: another object
+mieru disable_tcp_keep_alive sb
+mieru domain_resolver denied: another object
+mieru domain_strategy denied: deprecated
+mieru fallback_delay denied: the local route
+mieru fallback_network_type denied: the local route
+mieru finalmask.tcp sb
+mieru handshake_mode sb
+mieru inet4_bind_address denied: the local route
+mieru inet6_bind_address denied: the local route
+mieru mtu sb
+mieru multiplexing sb
+mieru netns denied: another object
+mieru network_strategy denied: the local route
+mieru network_type denied: the local route
+mieru password sb
+mieru protect_path denied: the local route
+mieru reuse_addr denied: the local route
+mieru routing_mark denied: the local route
+mieru server denied: the link
+mieru server_port denied: the link
+mieru server_ports sb
+mieru tcp_fast_open sb
+mieru tcp_keep_alive sb
+mieru tcp_keep_alive_interval sb
+mieru tcp_multi_path sb
+mieru traffic_pattern sb
+mieru transport sb
+mieru udp_fragment sb
+mieru username sb
 naive bind_address_no_port denied: the local route
 naive bind_interface denied: the local route
 naive connect_timeout sb

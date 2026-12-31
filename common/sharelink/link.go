@@ -92,6 +92,8 @@ func init() {
 		"hysteria":    {outbound: C.TypeHysteria, decode: (*decoder).hysteria},
 		"anytls":      {outbound: C.TypeAnyTLS, decode: (*decoder).anytls},
 		"tt":          {outbound: C.TypeTrustTunnel, decode: (*decoder).trustTunnel, opaque: true},
+		"mieru":       {outbound: C.TypeMieru, decode: (*decoder).mieru, opaque: true},
+		"mierus":      {outbound: C.TypeMieru, decode: (*decoder).mieru, opaque: true},
 		"naive+https": {outbound: C.TypeNaive, decode: (*decoder).naive},
 		"naive+quic":  {outbound: C.TypeNaive, decode: (*decoder).naive},
 	}

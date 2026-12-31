@@ -44,6 +44,7 @@ func InboundRegistry() *inbound.Registry {
 	mixed.RegisterInbound(registry)
 	registerNonPodkopInbounds(registry)
 	registerTrustTunnelInbound(registry)
+	registerMieruInbound(registry)
 
 	registerCloudflaredInbound(registry)
 	registerStubForRemovedInbounds(registry)
@@ -69,6 +70,7 @@ func OutboundRegistry() *outbound.Registry {
 	http.RegisterOutbound(registry)
 	registerFullOutbounds(registry)
 	registerTrustTunnelOutbound(registry)
+	registerMieruOutbound(registry)
 
 	registerQUICOutbounds(registry)
 	registerStubForRemovedOutbounds(registry)

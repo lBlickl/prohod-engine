@@ -41,6 +41,7 @@ var optionTypes = map[string]reflect.Type{
 	C.TypeAnyTLS:      reflect.TypeOf(option.AnyTLSOutboundOptions{}),
 	C.TypeNaive:       reflect.TypeOf(option.NaiveOutboundOptions{}),
 	C.TypeTrustTunnel: reflect.TypeOf(option.TrustTunnelOutboundOptions{}),
+	C.TypeMieru:       reflect.TypeOf(option.MieruOutboundOptions{}),
 }
 
 // linkAliases are the names clients use in links for options of sing-box: tfo and
