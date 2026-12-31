@@ -91,6 +91,7 @@ func init() {
 		"https":       {outbound: C.TypeHTTP, decode: (*decoder).httpProxy},
 		"hysteria":    {outbound: C.TypeHysteria, decode: (*decoder).hysteria},
 		"anytls":      {outbound: C.TypeAnyTLS, decode: (*decoder).anytls},
+		"tt":          {outbound: C.TypeTrustTunnel, decode: (*decoder).trustTunnel, opaque: true},
 		"naive+https": {outbound: C.TypeNaive, decode: (*decoder).naive},
 		"naive+quic":  {outbound: C.TypeNaive, decode: (*decoder).naive},
 	}

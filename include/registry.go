@@ -43,6 +43,7 @@ func InboundRegistry() *inbound.Registry {
 	direct.RegisterInbound(registry)
 	mixed.RegisterInbound(registry)
 	registerNonPodkopInbounds(registry)
+	registerTrustTunnelInbound(registry)
 
 	registerCloudflaredInbound(registry)
 	registerStubForRemovedInbounds(registry)
@@ -67,6 +68,7 @@ func OutboundRegistry() *outbound.Registry {
 	// like) set as a raw outbound is common, and it costs a few kilobytes
 	http.RegisterOutbound(registry)
 	registerFullOutbounds(registry)
+	registerTrustTunnelOutbound(registry)
 
 	registerQUICOutbounds(registry)
 	registerStubForRemovedOutbounds(registry)

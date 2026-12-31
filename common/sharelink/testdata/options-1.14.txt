@@ -642,6 +642,77 @@ trojan transport.xmux.h_max_reusable_secs sb
 trojan transport.xmux.max_concurrency sb
 trojan transport.xmux.max_connections sb
 trojan udp_fragment sb
+trusttunnel bind_address_no_port denied: the local route
+trusttunnel bind_interface denied: the local route
+trusttunnel connect_timeout sb
+trusttunnel detour denied: another object
+trusttunnel disable_tcp_keep_alive sb
+trusttunnel domain_resolver denied: another object
+trusttunnel domain_strategy denied: deprecated
+trusttunnel fallback_delay denied: the local route
+trusttunnel fallback_network_type denied: the local route
+trusttunnel finalmask.tcp sb
+trusttunnel health_check sb
+trusttunnel idle_timeout sb
+trusttunnel inet4_bind_address denied: the local route
+trusttunnel inet6_bind_address denied: the local route
+trusttunnel netns denied: another object
+trusttunnel network sb
+trusttunnel network_strategy denied: the local route
+trusttunnel network_type denied: the local route
+trusttunnel password sb
+trusttunnel protect_path denied: the local route
+trusttunnel quic sb
+trusttunnel quic_congestion_control sb
+trusttunnel reuse_addr denied: the local route
+trusttunnel routing_mark denied: the local route
+trusttunnel server denied: the link
+trusttunnel server_port denied: the link
+trusttunnel tcp_fast_open sb
+trusttunnel tcp_keep_alive sb
+trusttunnel tcp_keep_alive_interval sb
+trusttunnel tcp_multi_path sb
+trusttunnel tls.alpn sb
+trusttunnel tls.certificate sb
+trusttunnel tls.certificate_path denied: a local file
+trusttunnel tls.certificate_public_key_sha256 sb
+trusttunnel tls.certificate_server_name sb
+trusttunnel tls.certificate_sha256 sb
+trusttunnel tls.cipher_suites sb
+trusttunnel tls.client_certificate sb
+trusttunnel tls.client_certificate_path denied: a local file
+trusttunnel tls.client_key sb
+trusttunnel tls.client_key_path denied: a local file
+trusttunnel tls.curve_preferences sb
+trusttunnel tls.disable_sni sb
+trusttunnel tls.ech.config sb
+trusttunnel tls.ech.config_path denied: a local file
+trusttunnel tls.ech.dynamic_record_sizing_disabled denied: deprecated
+trusttunnel tls.ech.enabled sb
+trusttunnel tls.ech.pq_signature_schemes_enabled denied: deprecated
+trusttunnel tls.ech.query_server_name sb
+trusttunnel tls.enabled sb
+trusttunnel tls.engine denied: the system
+trusttunnel tls.fragment sb
+trusttunnel tls.fragment_fallback_delay denied: a limit of this host
+trusttunnel tls.handshake_timeout denied: a limit of this host
+trusttunnel tls.insecure sb
+trusttunnel tls.kernel_rx denied: the system
+trusttunnel tls.kernel_tx denied: the system
+trusttunnel tls.max_version sb
+trusttunnel tls.min_version sb
+trusttunnel tls.reality.enabled sb
+trusttunnel tls.reality.public_key sb
+trusttunnel tls.reality.short_id sb
+trusttunnel tls.record_fragment sb
+trusttunnel tls.server_name sb
+trusttunnel tls.spoof sb
+trusttunnel tls.spoof_method sb
+trusttunnel tls.utls.cipher_order sb
+trusttunnel tls.utls.enabled sb
+trusttunnel tls.utls.fingerprint sb
+trusttunnel udp_fragment sb
+trusttunnel username sb
 tuic bind_address_no_port denied: the local route
 tuic bind_interface denied: the local route
 tuic congestion_control sb
