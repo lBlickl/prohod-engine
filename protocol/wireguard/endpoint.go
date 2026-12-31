@@ -35,6 +35,7 @@ var (
 
 func RegisterEndpoint(registry *endpoint.Registry) {
 	endpoint.Register[option.WireGuardEndpointOptions](registry, C.TypeWireGuard, NewEndpoint)
+	endpoint.Register[option.AmneziaWGEndpointOptions](registry, C.TypeAmneziaWG, NewAmneziaWGEndpoint)
 }
 
 type Endpoint struct {
@@ -50,8 +51,58 @@ type Endpoint struct {
 }
 
 func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.WireGuardEndpointOptions) (adapter.Endpoint, error) {
+	return newEndpoint(ctx, router, logger, C.TypeWireGuard, tag, options.WireGuardCommonOptions, oneSidedAmneziaOptions(options.Amnezia))
+}
+
+func NewAmneziaWGEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.AmneziaWGEndpointOptions) (adapter.Endpoint, error) {
+	return newEndpoint(ctx, router, logger, C.TypeAmneziaWG, tag, options.WireGuardCommonOptions, amneziaOptions(options.Amnezia))
+}
+
+func oneSidedAmneziaOptions(options *option.OneSidedAmnezia) *wireguard.AmneziaOptions {
+	if options == nil {
+		return nil
+	}
+	return &wireguard.AmneziaOptions{
+		JC:                     options.JC,
+		JMin:                   options.JMin,
+		JMax:                   options.JMax,
+		I1:                     options.I1,
+		I2:                     options.I2,
+		I3:                     options.I3,
+		I4:                     options.I4,
+		I5:                     options.I5,
+		ContentPaddingAddition: options.ContentPaddingAddition,
+		RekeyAfterTime:         options.RekeyAfterTime,
+		RekeyTimeout:           options.RekeyTimeout,
+		RejectAfterTime:        options.RejectAfterTime,
+		KeepaliveTimeout:       options.KeepaliveTimeout,
+		MaxHandshakeAttempts:   options.MaxHandshakeAttempts,
+		DisableCookies:         options.DisableCookies,
+	}
+}
+
+func amneziaOptions(options *option.WireGuardAmnezia) *wireguard.AmneziaOptions {
+	if options == nil {
+		return nil
+	}
+	amnezia := oneSidedAmneziaOptions(&options.OneSidedAmnezia)
+	amnezia.S1 = options.S1
+	amnezia.S2 = options.S2
+	amnezia.S3 = options.S3
+	amnezia.S4 = options.S4
+	amnezia.H1 = options.H1
+	amnezia.H2 = options.H2
+	amnezia.H3 = options.H3
+	amnezia.H4 = options.H4
+	amnezia.HeaderProtectionKey = options.HeaderProtectionKey
+	amnezia.RandomTrailers = options.RandomTrailers
+	return amnezia
+}
+
+func newEndpoint(ctx context.Context, router adapter.Router, logger log.ContextLogger, endpointType string, tag string, options option.WireGuardCommonOptions, amnezia *wireguard.AmneziaOptions) (adapter.Endpoint, error) {
+	options.UDPFragmentDefault = true
 	ep := &Endpoint{
-		Adapter:        endpoint.NewAdapterWithDialerOptions(C.TypeWireGuard, tag, []string{N.NetworkTCP, N.NetworkUDP, N.NetworkICMP}, options.DialerOptions),
+		Adapter:        endpoint.NewAdapterWithDialerOptions(endpointType, tag, []string{N.NetworkTCP, N.NetworkUDP, N.NetworkICMP}, options.DialerOptions),
 		ctx:            ctx,
 		router:         router,
 		dnsRouter:      service.FromContext[adapter.DNSRouter](ctx),
@@ -103,7 +154,8 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		CreateDialer: func(interfaceName string) N.Dialer {
 			return common.Must1(dialer.NewDefault(ctx, option.DialerOptions{
 				AbstractDialerOptions: option.AbstractDialerOptions{
-					BindInterface: interfaceName,
+					BindInterface:      interfaceName,
+					UDPFragmentDefault: true,
 				},
 			}))
 		},
@@ -127,6 +179,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 			}
 		}),
 		Workers: options.Workers,
+		Amnezia: amnezia,
 	})
 	if err != nil {
 		return nil, err
