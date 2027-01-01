@@ -1,4 +1,18 @@
-# sing-box
+# prohod-engine
+
+> **Ядро Prohod (`prohod-engine`)** — форк [`podkop-net/sing-box`](https://github.com/podkop-net/sing-box), ветка `podkop-engine-1.14`, зафиксированный базовый коммит `e01bbc4d12e0` (`podkop-engine r36`, sing-box `1.14.12`). Для приложения Prohod, не универсальный sing-box для произвольного использования. Лицензия ядра и перенесённых портов — **GPL-3.0-or-later** ([LICENSE](LICENSE)).
+>
+> Добавления к `podkop-engine` r36 (протоколы портированы из `ushan0v/sing-box-forkop`):
+> - тег `prohod_servers`: серверные inbound (`socks`, `http`, `shadowsocks`, `vmess`, `trojan`, `vless`, `anytls`, `hysteria2`/`tuic` при `with_quic`) в сборке `podkop_slim`, без включения `tun` inbound и лишних сервисов; `trusttunnel` и `mieru` управляются своими тегами `with_trusttunnel` / `with_mieru` независимо от `prohod_servers`;
+> - WireGuard (`type: wireguard`) и AmneziaWG (`type: amneziawg`) endpoint'ы под тегами `with_wireguard` и `with_gvisor` (userspace-стек gVisor при `system: false`); `wireguard-go` с AWG лежит внутри модуля в `internal/wireguardgo` без внешнего module replace, лицензия сохранена;
+> - TrustTunnel (HTTP/2, HTTP/3 при `with_quic`) и Mieru: клиенты и серверы, ссылки `tt://`, `mieru://`, `mierus://` в `common/sharelink`;
+> - серверный VLESS Encryption: поле `decryption` на inbound `vless` (совместимо с клиентом VLESS Encryption и Vision).
+>
+> Нестандартные верхнеуровневые расширения ядра Forkop (`providers`, `parser`, native `fallback`) сюда не переносились: подписки и выбор серверов реализованы в Go-backend Prohod.
+
+---
+
+# Исходный README upstream sing-box
 
 The universal proxy platform.
 

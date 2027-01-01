@@ -1,0 +1,84 @@
+name: Prohod engine CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prohod-engine-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TAGS: with_quic,with_utls,with_clash_api,with_wireguard,with_gvisor,with_trusttunnel,with_mieru,prohod_servers,podkop_slim,podkop_full,badlinkname,tfogo_checklinkname0
+  SLIM: with_quic,with_utls,with_clash_api,podkop_slim,badlinkname,tfogo_checklinkname0
+  PFULL: with_quic,with_utls,with_clash_api,podkop_slim,podkop_full,badlinkname,tfogo_checklinkname0
+  CGO_ENABLED: 0
+
+jobs:
+  vet-and-build:
+    name: go vet and builds (canonical, SLIM, FULL, PFULL; linux/arm64 cross)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+          cache: true
+
+      - name: gofmt clean on Prohod port files (only files changed since podkop-engine base)
+        env:
+          BASE: e01bbc4d12e0e84a89e486af01033bfa1334aa63
+        run: |
+          unformatted=$(git diff --name-only "$BASE" HEAD -- '*.go' | while IFS= read -r f; do if [ -f "$f" ]; then printf '%s\n' "$f"; fi; done | xargs -r gofmt -l)
+          [ -z "$unformatted" ] || { echo "::error::not formatted: $unformatted"; exit 1; }
+
+      - name: go vet canonical tags (native and arm64)
+        run: |
+          go vet -tags "$TAGS" -ldflags=-checklinkname=0 ./...
+          GOOS=linux GOARCH=arm64 go vet -tags "$TAGS" -ldflags=-checklinkname=0 ./...
+
+      - name: Build canonical tag set (native and linux/arm64)
+        run: |
+          go build -tags "$TAGS" -ldflags=-checklinkname=0 ./...
+          GOOS=linux GOARCH=arm64 go build -tags "$TAGS" -ldflags=-checklinkname=0 ./...
+
+      - name: Build SLIM, FULL and PFULL combinations
+        run: |
+          go build -tags "$SLIM" -ldflags=-checklinkname=0 ./...
+          go build -tags "with_quic,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0" -ldflags=-checklinkname=0 ./...
+          go build -tags "$PFULL" -ldflags=-checklinkname=0 ./...
+
+  unit:
+    name: unit tests of ported protocols, server inbounds and include registries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5.0.0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+          cache: true
+
+      - name: Canonical tags unit tests
+        run: |
+          go test -tags "$TAGS" -ldflags=-checklinkname=0 -count=1 -timeout=15m \
+            ./include ./option ./common/sharelink \
+            ./protocol/vless/... ./protocol/trusttunnel ./transport/trusttunnel \
+            ./protocol/mieru ./protocol/wireguard ./transport/wireguard \
+            ./internal/wireguardgo/...
+
+      - name: SLIM tag refusal tests (prohod_servers absent)
+        run: |
+          go test -tags "$SLIM" -ldflags=-checklinkname=0 -count=1 -timeout=10m \
+            ./include ./common/sharelink
