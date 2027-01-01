@@ -43,10 +43,11 @@ jobs:
           unformatted=$(git diff --name-only "$BASE" HEAD -- '*.go' | while IFS= read -r f; do if [ -f "$f" ]; then printf '%s\n' "$f"; fi; done | xargs -r gofmt -l)
           [ -z "$unformatted" ] || { echo "::error::not formatted: $unformatted"; exit 1; }
 
+      # -unsafeptr=false: upstream sing-box uses unsafe.Pointer in daemon/managed_service.go and experimental/libbox/debug.go
       - name: go vet canonical tags (native and arm64)
         run: |
-          go vet -tags "$TAGS" -ldflags=-checklinkname=0 ./...
-          GOOS=linux GOARCH=arm64 go vet -tags "$TAGS" -ldflags=-checklinkname=0 ./...
+          go vet -unsafeptr=false -tags "$TAGS" -ldflags=-checklinkname=0 ./...
+          GOOS=linux GOARCH=arm64 go vet -unsafeptr=false -tags "$TAGS" -ldflags=-checklinkname=0 ./...
 
       - name: Build canonical tag set (native and linux/arm64)
         run: |
