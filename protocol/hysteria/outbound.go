@@ -10,6 +10,7 @@ import (
 	"github.com/sagernet/sing-box/adapter/outbound"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/tls"
+	"github.com/sagernet/sing-box/common/xicmp"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -57,6 +58,16 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if err != nil {
 		return nil, err
 	}
+	// The finalmask's UDP mask (xicmp) is on the QUIC socket only: it wraps the dialer the
+	// client opens that socket with, leaving outboundDialer (the dialer of everything else,
+	// the adapter's) as it is.
+	clientDialer := outboundDialer
+	if options.FinalMask != nil {
+		clientDialer, err = xicmp.WrapDialer(outboundDialer, options.FinalMask)
+		if err != nil {
+			return nil, err
+		}
+	}
 	networkList := options.Network.Build()
 	var password string
 	if options.AuthString != "" {
@@ -77,7 +88,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	}
 	client, err := hysteria.NewClient(hysteria.ClientOptions{
 		Context:       ctx,
-		Dialer:        outboundDialer,
+		Dialer:        clientDialer,
 		Logger:        logger,
 		ServerAddress: options.ServerOptions.Build(),
 		ServerPorts:   options.ServerPorts,

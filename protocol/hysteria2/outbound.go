@@ -14,6 +14,7 @@ import (
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/readwait"
 	"github.com/sagernet/sing-box/common/tls"
+	"github.com/sagernet/sing-box/common/xicmp"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -98,6 +99,16 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	if err != nil {
 		return nil, err
 	}
+	// The finalmask's UDP mask (xicmp) is on the QUIC socket only: it wraps the dialer the
+	// client opens that socket with. outboundDialer stays the dialer of the realm (its type
+	// assertions and its ListenPacket) and of the adapter.
+	clientDialer := outboundDialer
+	if options.FinalMask != nil {
+		clientDialer, err = xicmp.WrapDialer(outboundDialer, options.FinalMask)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var realmOptions *realm.Options
 	if options.Realm != nil {
 		var queryOptions adapter.DNSQueryOptions
@@ -139,7 +150,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	networkList := options.Network.Build()
 	client, err := hysteria2.NewClient(hysteria2.ClientOptions{
 		Context:            ctx,
-		Dialer:             outboundDialer,
+		Dialer:             clientDialer,
 		Logger:             logger,
 		BrutalDebug:        options.BrutalDebug,
 		ServerAddress:      options.ServerOptions.Build(),

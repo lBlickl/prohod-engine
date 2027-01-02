@@ -74,7 +74,7 @@ jobs:
       - name: Canonical tags unit tests
         run: |
           go test -tags "$TAGS" -ldflags=-checklinkname=0 -count=1 -timeout=15m \
-            ./include ./option ./common/sharelink \
+            ./include ./option ./common/sharelink ./common/xicmp \
             ./protocol/vless/... ./protocol/trusttunnel ./transport/trusttunnel \
             ./protocol/mieru ./protocol/wireguard ./transport/wireguard \
             ./internal/wireguardgo/...

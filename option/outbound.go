@@ -79,7 +79,9 @@ type DialerOptionsWrapper interface {
 
 type DialerOptions struct {
 	Detour string `json:"detour,omitempty" reference:"outbound"`
-	// FinalMask: the masks of the TCP connections the outbound opens itself (podkop-engine)
+	// FinalMask: the masks of the connections the outbound opens itself (podkop-engine): TCP
+	// masks on its TCP connections, UDP masks ("xicmp") on the QUIC sockets of Hysteria and
+	// Hysteria 2
 	FinalMask *FinalMaskOptions `json:"finalmask,omitempty"`
 	AbstractDialerOptions
 }
