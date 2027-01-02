@@ -9,6 +9,7 @@ anytls domain_strategy denied: deprecated
 anytls fallback_delay denied: the local route
 anytls fallback_network_type denied: the local route
 anytls finalmask.tcp sb
+anytls finalmask.udp sb
 anytls idle_session_check_interval sb
 anytls idle_session_timeout sb
 anytls inet4_bind_address denied: the local route
@@ -77,6 +78,7 @@ http domain_strategy denied: deprecated
 http fallback_delay denied: the local route
 http fallback_network_type denied: the local route
 http finalmask.tcp sb
+http finalmask.udp sb
 http headers sb
 http inet4_bind_address denied: the local route
 http inet6_bind_address denied: the local route
@@ -152,6 +154,7 @@ hysteria down_mbps sb
 hysteria fallback_delay denied: the local route
 hysteria fallback_network_type denied: the local route
 hysteria finalmask.tcp sb
+hysteria finalmask.udp sb
 hysteria hop_interval sb
 hysteria idle_timeout sb
 hysteria inet4_bind_address denied: the local route
@@ -235,6 +238,7 @@ hysteria2 down_mbps sb
 hysteria2 fallback_delay denied: the local route
 hysteria2 fallback_network_type denied: the local route
 hysteria2 finalmask.tcp sb
+hysteria2 finalmask.udp sb
 hysteria2 hop_interval sb
 hysteria2 hop_interval_max sb
 hysteria2 idle_timeout sb
@@ -316,6 +320,7 @@ mieru domain_strategy denied: deprecated
 mieru fallback_delay denied: the local route
 mieru fallback_network_type denied: the local route
 mieru finalmask.tcp sb
+mieru finalmask.udp sb
 mieru handshake_mode sb
 mieru inet4_bind_address denied: the local route
 mieru inet6_bind_address denied: the local route
@@ -350,6 +355,7 @@ naive extra_headers sb
 naive fallback_delay denied: the local route
 naive fallback_network_type denied: the local route
 naive finalmask.tcp sb
+naive finalmask.udp sb
 naive inet4_bind_address denied: the local route
 naive inet6_bind_address denied: the local route
 naive insecure_concurrency sb
@@ -423,6 +429,7 @@ shadowsocks domain_strategy denied: deprecated
 shadowsocks fallback_delay denied: the local route
 shadowsocks fallback_network_type denied: the local route
 shadowsocks finalmask.tcp sb
+shadowsocks finalmask.udp sb
 shadowsocks inet4_bind_address denied: the local route
 shadowsocks inet6_bind_address denied: the local route
 shadowsocks method sb
@@ -464,6 +471,7 @@ socks domain_strategy denied: deprecated
 socks fallback_delay denied: the local route
 socks fallback_network_type denied: the local route
 socks finalmask.tcp sb
+socks finalmask.udp sb
 socks inet4_bind_address denied: the local route
 socks inet6_bind_address denied: the local route
 socks netns denied: another object
@@ -495,6 +503,7 @@ trojan domain_strategy denied: deprecated
 trojan fallback_delay denied: the local route
 trojan fallback_network_type denied: the local route
 trojan finalmask.tcp sb
+trojan finalmask.udp sb
 trojan inet4_bind_address denied: the local route
 trojan inet6_bind_address denied: the local route
 trojan multiplex.brutal.down_mbps sb
@@ -685,6 +694,7 @@ trusttunnel domain_strategy denied: deprecated
 trusttunnel fallback_delay denied: the local route
 trusttunnel fallback_network_type denied: the local route
 trusttunnel finalmask.tcp sb
+trusttunnel finalmask.udp sb
 trusttunnel health_check sb
 trusttunnel idle_timeout sb
 trusttunnel inet4_bind_address denied: the local route
@@ -759,6 +769,7 @@ tuic domain_strategy denied: deprecated
 tuic fallback_delay denied: the local route
 tuic fallback_network_type denied: the local route
 tuic finalmask.tcp sb
+tuic finalmask.udp sb
 tuic heartbeat sb
 tuic idle_timeout sb
 tuic inet4_bind_address denied: the local route
@@ -836,6 +847,7 @@ vless encryption sb
 vless fallback_delay denied: the local route
 vless fallback_network_type denied: the local route
 vless finalmask.tcp sb
+vless finalmask.udp sb
 vless flow sb
 vless inet4_bind_address denied: the local route
 vless inet6_bind_address denied: the local route
@@ -1030,6 +1042,7 @@ vmess domain_strategy denied: deprecated
 vmess fallback_delay denied: the local route
 vmess fallback_network_type denied: the local route
 vmess finalmask.tcp sb
+vmess finalmask.udp sb
 vmess global_padding sb
 vmess inet4_bind_address denied: the local route
 vmess inet6_bind_address denied: the local route
